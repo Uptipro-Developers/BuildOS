@@ -1,13 +1,15 @@
 import { apiFetch } from './client';
 
 export interface AttendanceRecord {
-    id: string; employeeId: string; employeeName: string; department?: string;
+    id: string; employeeId?: string; employeeName: string; department?: string;
     date: string;
     // Nullable in the database, and null is meaningful on write: it clears a
     // recorded time when someone is re-marked absent or on leave.
     clockIn?: string | null; clockOut?: string | null; hoursWorked?: number;
     status: string; notes?: string; createdAt: string;
     projectId?: string; projectName?: string; source?: string; partnerId?: string; partnerName?: string;
+    personType?: 'employee' | 'contractor'; contractorId?: string; contractorName?: string;
+    taskId?: string; taskName?: string;
 }
 export interface PayrollPeriod {
     id: string; name: string; startDate: string; endDate: string;

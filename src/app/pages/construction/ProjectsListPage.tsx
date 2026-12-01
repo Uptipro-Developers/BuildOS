@@ -106,6 +106,7 @@ export function ProjectsListPage() {
     "All",
   );
   const [clusterFilter, setClusterFilter] = useState<string>("All");
+  const [accessFilter, setAccessFilter] = useState<"All" | "Owned" | "Shared">("All");
   // The create form offered three hardcoded sample names, so a project could
   // not be assigned to a real cluster.
   const [clusterCatalogue, setClusterCatalogue] = useState<Cluster[]>([]);
@@ -192,6 +193,7 @@ export function ProjectsListPage() {
       return false;
     if (statusFilter !== "All" && p.status !== statusFilter) return false;
     if (clusterFilter !== "All" && p.clusterId !== clusterFilter) return false;
+    if (accessFilter !== "All" && p.accessType !== accessFilter) return false;
     return true;
   });
 
@@ -301,11 +303,28 @@ export function ProjectsListPage() {
               ))}
             </select>
           </div>
+          {projectList.some((project) => project.accessType) && (
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1">
+                Access
+              </label>
+              <select
+                value={accessFilter}
+                onChange={(e) => setAccessFilter(e.target.value as "All" | "Owned" | "Shared")}
+                className="border border-gray-300 rounded-md text-sm px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              >
+                <option value="All">All Projects</option>
+                <option value="Owned">Owned</option>
+                <option value="Shared">Shared</option>
+              </select>
+            </div>
+          )}
           <button
             onClick={() => {
               setClusterFilter("All");
               setSearch("");
               setStatusFilter("All");
+              setAccessFilter("All");
             }}
             className="self-end text-xs font-medium hover:underline"
             style={{ color: "#E8973A" }}
@@ -358,6 +377,11 @@ export function ProjectsListPage() {
                       <p className="font-medium text-gray-900 group-hover:text-amber-700 transition-colors">
                         {p.name}
                       </p>
+                      {p.accessType && (
+                        <span className={`inline-flex mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${p.accessType === "Owned" ? "bg-amber-100 text-amber-800" : "bg-blue-100 text-blue-700"}`}>
+                          {p.accessType}
+                        </span>
+                      )}
                       <div className="flex items-center gap-1 text-xs text-gray-400 mt-0.5">
                         <MapPin className="w-3 h-3" />
                         {p.location}
@@ -424,8 +448,9 @@ export function ProjectsListPage() {
                   >
                     <div className="relative">
                       <button
+                        disabled={p.accessType === "Shared"}
                         onClick={() => setDeleteConfirmId(p.id)}
-                        className="p-1 rounded hover:bg-gray-200 text-gray-400 hover:text-red-500"
+                        className="p-1 rounded hover:bg-gray-200 text-gray-400 hover:text-red-500 disabled:hidden"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

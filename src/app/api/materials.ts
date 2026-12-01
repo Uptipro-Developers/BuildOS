@@ -57,6 +57,12 @@ export interface StockTransfer {
     requestedBy?: string; approvedBy?: string; requestDate: string;
     completedAt?: string; notes?: string;
 }
+export interface StoreGrnCopy {
+    id: string; reference: string; movementReference: string; movementType: 'transfer' | 'procurement';
+    copyType: 'sending' | 'receiving' | 'supplier' | 'store'; storeId?: string; storeName: string;
+    counterpartName?: string; items: Array<{ materialName: string; unit?: string; qty?: number; received?: number; accepted?: number; rejected?: number }>;
+    status: string; dueAt?: string; acknowledgedBy?: string; acknowledgedAt?: string; notes?: string; createdAt: string;
+}
 export interface MaterialRequest {
     id: string; reference: string; materialName: string; unit: string; qty: number;
     storeName: string; storeId: string; projectName?: string; projectId?: string;
@@ -169,6 +175,9 @@ export const createStockTransfer = (data: Partial<StockTransfer>) =>
     apiFetch<StockTransfer>('/stock-transfers', { method: 'POST', body: JSON.stringify(data) });
 export const updateStockTransfer = (id: string, data: Partial<StockTransfer>) =>
     apiFetch<StockTransfer>(`/stock-transfers/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+export const getStoreGrns = (storeId?: string) => apiFetch<StoreGrnCopy[]>(`/store-grns${storeId ? `?storeId=${encodeURIComponent(storeId)}` : ''}`);
+export const acknowledgeStoreGrn = (id: string, items?: Array<{ materialName: string; receivedQty: number }>) =>
+    apiFetch<StoreGrnCopy>(`/store-grns/${id}/acknowledge`, { method: 'POST', body: JSON.stringify({ items }) });
 
 // Material Requests
 export const getMaterialRequests = (status?: string, consumer?: 'storefront' | 'procurement') => {
@@ -191,6 +200,13 @@ export const createMaterialRequestBatch = (data: {
 });
 export const updateMaterialRequest = (id: string, data: Partial<MaterialRequest>) =>
     apiFetch<MaterialRequest>(`/material-requests/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+export const editPendingMaterialRequest = (id: string, data: {
+    items: Array<{ id: string; qty: number; unit: string; imageUrl?: string | null }>;
+    purpose?: string;
+    neededBy?: string;
+}) => apiFetch<MaterialRequest[]>(`/material-requests/${id}/requester-edit`, {
+    method: 'PATCH', body: JSON.stringify(data),
+});
 
 // Material Returns
 export const getMaterialReturns = (status?: string) =>

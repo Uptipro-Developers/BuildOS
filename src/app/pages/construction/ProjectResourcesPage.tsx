@@ -33,6 +33,7 @@ import type { Vendor } from "./types";
 import { exportCSV } from "../../utils/exportCSV";
 import { useResources } from "../../contexts/ResourceContext";
 import { ConfirmationModal } from "../../components/ConfirmationModal";
+import { getProjectSetup } from "../../api/project-setup";
 
 const statusStyles: Record<string, { badge: string; label: string }> = {
   Awarded: { badge: "bg-blue-100 text-blue-700", label: "Awarded" },
@@ -77,7 +78,10 @@ export function ProjectResourcesPage() {
     removeContractor,
     addVendor,
   } = useResources();
-  const vendors = allVendors.filter((v) => v.projectId === projectId);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [projectContractors, setProjectContractors] = useState(
+    [] as typeof allContractors,
+  );
 
   const [tab, setTab] = useState<ResourceTab>("human");
   const [removeContractorTarget, setRemoveContractorTarget] = useState<{
@@ -106,6 +110,25 @@ export function ProjectResourcesPage() {
   const [stubEquipment, setStubEquipment] = useState(mockStubEquipment);
 
   useEffect(() => {
+    if (!projectId) return;
+    getProjectSetup(projectId)
+      .then((setup) => {
+        const humanResources = setup?.humanResources as any;
+        setVendors(
+          Array.isArray(humanResources?.vendors)
+            ? humanResources.vendors
+            : allVendors.filter((v) => v.projectId === projectId),
+        );
+        setProjectContractors(
+          Array.isArray(humanResources?.contractors)
+            ? humanResources.contractors
+            : [],
+        );
+      })
+      .catch(() => {
+        setVendors(allVendors.filter((v) => v.projectId === projectId));
+        setProjectContractors([]);
+      });
     fetchEmployees()
       .then((d) => {
         if (d.length > 0)
@@ -122,9 +145,7 @@ export function ProjectResourcesPage() {
         if (d.length > 0) setStubEquipment(d as typeof mockStubEquipment);
       })
       .catch(() => {});
-  }, [projectId]);
-
-  const projectContractors = allContractors;
+  }, [projectId, allVendors]);
 
   const filteredVendors = vendors.filter(
     (v) =>
@@ -309,7 +330,7 @@ export function ProjectResourcesPage() {
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-white text-sm font-medium"
             style={{ backgroundColor: "#E8973A" }}
           >
-            <Plus className="w-4 h-4" /> Add Vendor
+            <Plus className="w-4 h-4" /> Add Contractor
           </button>
         )}
       </div>
@@ -390,7 +411,7 @@ export function ProjectResourcesPage() {
               },
               {
                 key: "vendors" as HumanSubTab,
-                label: "Vendors",
+                label: "Contractors",
                 icon: Building2,
                 color: "orange",
               },
@@ -651,7 +672,7 @@ export function ProjectResourcesPage() {
             <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
               <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-gray-900">
-                  Vendors / Subcontractors
+                  Contractors / Subcontractors
                 </h3>
                 <span className="text-[10px] bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-medium">
                   Managed in Project
@@ -735,9 +756,9 @@ export function ProjectResourcesPage() {
               ) : (
                 <div className="text-center py-10 text-gray-400">
                   <Building2 className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                  <p className="text-sm font-medium">No vendors yet</p>
+                  <p className="text-sm font-medium">No contractors yet</p>
                   <p className="text-xs mt-1">
-                    Click "Add Vendor" to register a new subcontractor
+                    Click "Add Contractor" to register a new subcontractor
                   </p>
                 </div>
               )}
@@ -928,7 +949,7 @@ export function ProjectResourcesPage() {
               style={{ borderColor: "#E2E8F0" }}
             >
               <h2 className="text-lg font-bold text-gray-900">
-                Add Vendor / Subcontractor
+                Add Contractor / Subcontractor
               </h2>
               <button
                 onClick={() => setShowAddModal(false)}
@@ -940,7 +961,7 @@ export function ProjectResourcesPage() {
             <div className="p-5 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Select existing vendor
+                  Select existing contractor
                 </label>
                 <select
                   value={selectedVendorId}
@@ -956,12 +977,12 @@ export function ProjectResourcesPage() {
                       {v.trade})
                     </option>
                   ))}
-                  <option value="__new__">Register New Vendor</option>
+                  <option value="__new__">Register New Contractor</option>
                 </select>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Vendor Name
+                  Contractor Name
                 </label>
                 <input
                   type="text"
@@ -1164,7 +1185,7 @@ export function ProjectResourcesPage() {
                 className="px-4 py-2 rounded-lg text-sm text-white font-medium disabled:opacity-50"
                 style={{ backgroundColor: "#E8973A" }}
               >
-                Add Vendor
+                Add Contractor
               </button>
             </div>
           </div>

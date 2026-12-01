@@ -533,33 +533,21 @@ export function SchedulePage() {
       const row = (
         <div key={task.id}>
           <div
-            draggable
-            onDragStart={(e) => handleDragStart(e, task.id)}
-            onDragOver={(e) => handleDragOver(e, task.id)}
-            onDragLeave={handleDragLeave}
-            onDrop={() => dragId && handleDrop(dragId, task.id)}
             className={`flex items-center px-4 py-2.5 border-b border-[#E2E8F0] text-sm transition-colors ${
               task.level === 1
                 ? "bg-[#1C2333] text-white font-bold"
                 : task.level <= 3
                   ? "bg-white font-medium text-gray-900"
-                  : "bg-white font-normal text-gray-700 cursor-pointer hover:bg-amber-50"
+                  : "bg-white font-normal text-gray-700 hover:bg-amber-50"
             } ${isCrit ? "border-l-4 border-l-red-500" : ""} ${isDropTarget ? dropClass : ""} ${dragId === task.id ? "opacity-50" : ""}`}
             style={{ paddingLeft: `${paddingLeft + 8}px` }}
             onClick={() => {
-              if (task.level === 4) {
-                setSelectedTask(task);
-              } else if (hasKids) {
+              if (hasKids) {
                 toggleExpand(task.id);
               }
             }}
           >
-            <span
-              className="flex-shrink-0 text-gray-300 hover:text-gray-500 cursor-grab active:cursor-grabbing w-[14px] mr-2 flex items-center justify-center"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <GripVertical className="w-3.5 h-3.5" />
-            </span>
+            <span className="w-[14px] mr-2 flex-shrink-0" />
 
             <span className="w-4 flex-shrink-0 mr-2 flex items-center justify-center">
               {hasKids ? (
@@ -623,10 +611,7 @@ export function SchedulePage() {
                 onClick={(e) => e.stopPropagation()}
               />
             ) : (
-              <span
-                className="flex-1 truncate cursor-pointer hover:text-orange-600 mr-2"
-                onDoubleClick={() => startInlineEdit(task)}
-              >
+              <span className="flex-1 truncate mr-2">
                 {task.name}
               </span>
             )}
@@ -645,10 +630,7 @@ export function SchedulePage() {
                 onClick={(e) => e.stopPropagation()}
               />
             ) : (
-              <span
-                className="text-xs text-gray-400 w-28 flex-shrink-0 text-right mr-2 cursor-pointer"
-                onDoubleClick={() => startInlineEdit(task)}
-              >
+              <span className="text-xs text-gray-400 w-28 flex-shrink-0 text-right mr-2">
                 {fmtDate(task.plannedStart)}
               </span>
             )}
@@ -667,10 +649,7 @@ export function SchedulePage() {
                 onClick={(e) => e.stopPropagation()}
               />
             ) : (
-              <span
-                className="text-xs text-gray-400 w-28 flex-shrink-0 text-right mr-2 cursor-pointer"
-                onDoubleClick={() => startInlineEdit(task)}
-              >
+              <span className="text-xs text-gray-400 w-28 flex-shrink-0 text-right mr-2">
                 {fmtDate(task.plannedEnd)}
               </span>
             )}
@@ -703,10 +682,7 @@ export function SchedulePage() {
                   </span>
                 </div>
               ) : (
-                <div
-                  className="flex items-center gap-1.5 cursor-pointer"
-                  onDoubleClick={() => startInlineEdit(task)}
-                >
+                <div className="flex items-center gap-1.5">
                   <div className="flex-1 bg-gray-200 rounded-full h-1.5 overflow-hidden">
                     <div
                       className={`h-full rounded-full ${pctCompleteColor(task.percentComplete)}`}
@@ -757,19 +733,6 @@ export function SchedulePage() {
               />
             </span>
 
-            <span className="w-[14px] flex-shrink-0 flex items-center justify-center">
-              {task.level === 4 ? (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedTask(task);
-                  }}
-                  className="p-0.5 rounded hover:bg-gray-200 text-gray-400 hover:text-gray-600"
-                >
-                  <Edit className="w-3.5 h-3.5" />
-                </button>
-              ) : null}
-            </span>
           </div>
 
           {hasKids &&
@@ -862,9 +825,8 @@ export function SchedulePage() {
             className="flex items-center border-b border-[#E2E8F0] hover:bg-amber-50 group"
           >
             <div
-              className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 flex-shrink-0 border-r border-[#E2E8F0] cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 flex-shrink-0 border-r border-[#E2E8F0]"
               style={{ width: 320, paddingLeft }}
-              onClick={() => setSelectedTask(task)}
             >
               <span className="truncate flex-1">{task.name}</span>
               <span className="text-xs text-gray-400 flex-shrink-0">
@@ -1050,7 +1012,7 @@ export function SchedulePage() {
             No resources assigned to this project
           </p>
           <p className="mt-1 text-sm text-gray-500">
-            Assign vendors in Project Setup to see their weekly loading here.
+            Assign contractors in Project Setup to see their weekly loading here.
           </p>
         </div>
       );
@@ -1313,35 +1275,9 @@ export function SchedulePage() {
 
       {/* Controls Bar */}
       <div className="flex items-center justify-between bg-white rounded-lg border border-[#E2E8F0] px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#E8973A] text-white rounded-md text-sm font-medium hover:bg-[#d4852a] transition-colors"
-          >
-            <Plus className="w-4 h-4" /> Add Task
-          </button>
-          <div className="w-px h-5 bg-[#E2E8F0] mx-1" />
-          <button
-            title="Indent task"
-            onClick={handleIndent}
-            disabled={!selectedTask || selectedTask.level >= 4}
-            className="flex items-center gap-1 px-2.5 py-1.5 border border-[#E2E8F0] text-gray-500 rounded-md text-sm hover:bg-gray-50 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <ArrowRight className="w-4 h-4" />
-          </button>
-          <button
-            title="Outdent task"
-            onClick={handleOutdent}
-            disabled={!selectedTask || selectedTask.level <= 1}
-            className="flex items-center gap-1 px-2.5 py-1.5 border border-[#E2E8F0] text-gray-500 rounded-md text-sm hover:bg-gray-50 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className="w-px h-5 bg-[#E2E8F0] mx-1" />
-          <button className="flex items-center gap-1.5 px-3 py-1.5 border border-[#E2E8F0] text-gray-500 rounded-md text-sm hover:bg-gray-50 hover:text-gray-700">
-            Import from Excel
-          </button>
-        </div>
+        <p className="text-xs text-gray-500">
+          View only. Manage tasks from Setup → Schedule Builder.
+        </p>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowCriticalPath(!showCriticalPath)}
@@ -1393,7 +1329,6 @@ export function SchedulePage() {
             </span>
             <span className="w-28 flex-shrink-0 text-right mr-2">Resource</span>
             <span className="w-[14px] flex-shrink-0 text-center mr-2">R</span>
-            <span className="w-[14px] flex-shrink-0" />
           </div>
           <div>
             {renderListRows(filteredTasks, null, 0)}
@@ -1403,14 +1338,6 @@ export function SchedulePage() {
                 <p className="text-sm font-medium text-gray-500">
                   {filterText ? "No tasks match your filter" : "No tasks found"}
                 </p>
-                {!filterText && (
-                  <button
-                    onClick={() => setShowAddModal(true)}
-                    className="mt-3 text-[#E8973A] text-sm font-medium hover:text-[#d4852a]"
-                  >
-                    Create your first task →
-                  </button>
-                )}
               </div>
             )}
           </div>
@@ -1420,27 +1347,6 @@ export function SchedulePage() {
       {viewMode === "gantt" && renderGantt()}
       {viewMode === "baseline" && renderBaseline()}
       {viewMode === "resource" && renderResourceView()}
-
-      {/* Edit Task Side Panel */}
-      {sidePanelTask && (
-        <EditTaskPanel
-          task={sidePanelTask}
-          allTasks={tasks}
-          wbsMap={wbsMap}
-          onSave={handleSaveTask}
-          onClose={() => setSelectedTask(null)}
-        />
-      )}
-
-      {/* Add Task Modal */}
-      {showAddModal && (
-        <AddTaskModal
-          projectId={projectId!}
-          tasks={tasks}
-          onSave={handleAddTask}
-          onClose={() => setShowAddModal(false)}
-        />
-      )}
 
       {/* Calendar Modal */}
       {renderCalendarModal()}

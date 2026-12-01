@@ -85,6 +85,9 @@ function mapConstructionProject(p: any) {
         setupComplete: p.setupComplete ?? false,
         setupProgress: p.setupProgress ?? 0,
         setupLocked: p.setupLocked ?? false,
+        accessType: p.accessType ?? undefined,
+        ownerType: p.ownerType ?? 'organization',
+        ownerContractorId: p.ownerContractorId ?? undefined,
     };
 }
 

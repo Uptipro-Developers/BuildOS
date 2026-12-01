@@ -19,6 +19,7 @@ const PROCESS_ID = 'p_goods_receipt';
 
 const GRN_INCLUDE = {
     items: true,
+    deliveryLogs: { orderBy: { sentAt: 'desc' as const } },
     purchaseOrder: {
         select: {
             id: true,
@@ -27,7 +28,7 @@ const GRN_INCLUDE = {
             paymentTermSnapshot: true,
             sentToFinance: true,
             financeRef: true,
-            supplier: { select: { email: true } },
+            supplier: { select: { email: true, phone: true } },
         },
     },
 } as const;
@@ -54,7 +55,7 @@ export class GoodsReceiptsService {
     async findOne(id: string, forUser?: { userId?: string; name?: string; email?: string; role?: string }) {
         const row = await this.prisma.goodsReceipt.findUniqueOrThrow({
             where: { id },
-            include: { items: true, purchaseOrder: { include: { supplier: true } } },
+            include: { items: true, deliveryLogs: { orderBy: { sentAt: 'desc' } }, purchaseOrder: { include: { supplier: true } } },
         });
         return { ...row, canDecide: row.status === 'pending_approval' };
     }
@@ -415,56 +416,10 @@ export class GoodsReceiptsService {
                     },
                 });
 
-                // Only this pass's newly accepted quantity is posted — the rest
-                // of the cumulative total was already posted on an earlier pass.
-                if (line.passAccepted <= 0) continue;
-
-                const unitCost = await this.unitCostFor(tx, grn.purchaseOrderId, line.material);
-
-                const posted = await this.postToStore(tx, {
-                    storeId,
-                    material: line.material,
-                    unit: line.unit,
-                    qty: line.passAccepted,
-                    unitCost,
-                    at: now,
-                });
-
-                await tx.stockMovement.create({
-                    data: {
-                        type: 'incoming',
-                        materialName: line.material,
-                        unit: line.unit,
-                        qty: line.passAccepted,
-                        storeName: grn.storeName,
-                        storeId,
-                        reference: `${grn.reference} · ${grn.poRef ?? ''}`.trim(),
-                        projectName,
-                        projectId,
-                        date: now,
-                        createdBy: grn.receivedBy,
-                        qtyBefore: posted?.before ?? 0,
-                        qtyAfter: posted?.after ?? line.passAccepted,
-                        direction: 'increase',
-                        status: 'posted',
-                        relatedType: 'GoodsReceipt',
-                        relatedId: grn.id,
-                        notes: [
-                            `Goods receipt ${grn.reference} from ${grn.supplierName}`,
-                            grn.deliveryNote ? `Delivery note ${grn.deliveryNote}` : null,
-                        ]
-                            .filter(Boolean)
-                            .join('. '),
-                    },
-                });
-                if (posted) stockAlerts.push({ itemId: posted.itemId, before: posted.before, storeName: grn.storeName });
-
-                await this.postToCatalogue(tx, {
-                    material: line.material,
-                    unit: line.unit,
-                    qty: line.passAccepted,
-                    unitCost,
-                });
+                // The store representative owns the physical receipt. Quantities
+                // are finalised here, but stock is posted only when the Store GRN
+                // copy is acknowledged (E3), keeping procurement and custody
+                // confirmation as separate auditable events.
             }
 
             const status = this.classify(lines.map((l) => ({ ordered: l.ordered, received: l.receivedTotal, rejected: l.rejectedTotal })));
@@ -506,14 +461,40 @@ export class GoodsReceiptsService {
 
             const receipt = await tx.goodsReceipt.update({
                 where: { id },
-                data: { status, receivedDate: now, stockPostedAt: now },
+                data: { status, receivedDate: now, stockPostedAt: null },
                 include: { items: true },
             });
             return { receipt, stockAlerts };
         });
 
         for (const alert of result.stockAlerts) await this.dispatchStockThreshold(alert.itemId, alert.before, alert.storeName, grn.id);
+        await this.createProcurementCopies(grn.id);
         return result.receipt;
+    }
+
+    private async createProcurementCopies(goodsReceiptId: string) {
+        // Some isolated unit-test Prisma doubles predate the operational-copy
+        // model; production Prisma always exposes it after the migration.
+        if (!(this.prisma as any).storeGrnCopy) return;
+        const grn = await this.prisma.goodsReceipt.findUnique({ where: { id: goodsReceiptId }, include: { items: true } });
+        if (!grn) return;
+        const items = grn.items.map((item) => ({ materialName: item.material, unit: item.unit, ordered: item.ordered, received: item.received, accepted: item.accepted, rejected: item.rejected }));
+        await this.prisma.storeGrnCopy.upsert({
+            where: { reference: `${grn.reference}-SUPPLIER` },
+            create: { reference: `${grn.reference}-SUPPLIER`, movementReference: grn.reference, movementType: 'procurement', copyType: 'supplier', storeName: grn.supplierName, counterpartName: grn.storeName, items, status: 'available' },
+            update: { items },
+        });
+        const storeCopy = await this.prisma.storeGrnCopy.upsert({
+            where: { reference: `${grn.reference}-STORE` },
+            create: { reference: `${grn.reference}-STORE`, movementReference: grn.reference, movementType: 'procurement', copyType: 'store', storeId: grn.storeId, storeName: grn.storeName, counterpartName: grn.supplierName, items, status: 'pending', dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000), notes: 'Stock was posted by the procurement receipt; store acknowledgement completes the audit copy.' },
+            update: { items },
+        });
+        if (!grn.storeId) return;
+        const reps = await this.prisma.applicationAssignment.findMany({ where: { app: 'storefront', scopeType: 'store', scopeId: grn.storeId, status: 'active' }, select: { userId: true } });
+        for (const rep of reps) {
+            const existing = await this.prisma.notification.findFirst({ where: { userId: rep.userId, type: 'store-grn.awaiting-receipt', message: { contains: storeCopy.reference } } });
+            if (!existing) await this.prisma.notification.create({ data: { userId: rep.userId, type: 'store-grn.awaiting-receipt', title: `Store GRN ${storeCopy.reference}`, message: `${storeCopy.reference} from ${grn.supplierName} is ready for acknowledgement.` } });
+        }
     }
 
     /** Value of everything accepted against the order so far, from this GRN's own cumulative totals. */
@@ -675,6 +656,61 @@ export class GoodsReceiptsService {
             },
             include: { items: true },
         });
+    }
+
+    /** Delivers a finalised GRN summary by the supplier-selected channels and logs each attempt. */
+    async sendToSupplier(
+        id: string,
+        body: { channels?: string[]; email?: string; phone?: string; message?: string },
+        actor?: { userId?: string; name?: string; email?: string },
+    ) {
+        const grn = await this.prisma.goodsReceipt.findUnique({
+            where: { id },
+            include: { items: true, purchaseOrder: { include: { supplier: true } } },
+        });
+        if (!grn) throw new NotFoundException('Goods receipt not found');
+        if (!['partial_delivery', 'over_supply', 'under_supply', 'fully_received'].includes(grn.status)) {
+            throw new BadRequestException('The goods receipt must be finalised before it can be sent.');
+        }
+        const channels = [...new Set((body.channels ?? []).map((channel) => String(channel).toLowerCase()))]
+            .filter((channel) => channel === 'email' || channel === 'whatsapp');
+        if (channels.length === 0) throw new BadRequestException('Select Email and/or WhatsApp.');
+        const email = String(body.email ?? grn.purchaseOrder?.supplier?.email ?? '').trim();
+        const phone = String(body.phone ?? grn.purchaseOrder?.supplier?.phone ?? '').trim();
+        if (channels.includes('email') && !email) throw new BadRequestException('The supplier does not have an email address.');
+        if (channels.includes('whatsapp') && !phone) throw new BadRequestException('The supplier does not have a WhatsApp phone number.');
+
+        const summary = grn.items.map((item) =>
+            `- ${item.material}: ordered ${item.ordered} ${item.unit}, received ${item.received}, accepted ${item.accepted}, rejected ${item.rejected}`,
+        );
+        const message = String(body.message ?? '').trim() || [
+            `Dear ${grn.supplierName},`, '',
+            `This is your current Goods Receipt Note ${grn.reference} for purchase order ${grn.poRef ?? grn.purchaseOrderId}.`,
+            `Receipt status: ${grn.status.replace(/_/g, ' ')}`, '', ...summary, '',
+            `Received by: ${grn.receivedBy || '—'}`,
+            `Receiving store: ${grn.storeName || '—'}`, '', 'Regards,', 'Procurement Team',
+        ].join('\n');
+        const sentBy = actor?.name || actor?.email || actor?.userId || null;
+        let whatsappUrl: string | null = null;
+
+        if (channels.includes('email')) {
+            await this.mailQueue.enqueueEmail({ to: email, subject: `Goods Receipt Note ${grn.reference}`, text: message });
+            await this.prisma.goodsReceiptDeliveryLog.create({
+                data: { goodsReceiptId: id, channel: 'email', recipient: email, status: 'sent', message, sentBy },
+            });
+        }
+        if (channels.includes('whatsapp')) {
+            const normalizedPhone = phone.replace(/[^0-9]/g, '').replace(/^0/, '234');
+            whatsappUrl = `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
+            await this.prisma.goodsReceiptDeliveryLog.create({
+                data: { goodsReceiptId: id, channel: 'whatsapp', recipient: phone, status: 'link_generated', message, sentBy },
+            });
+        }
+        await this.prisma.goodsReceipt.update({
+            where: { id },
+            data: { notes: [grn.notes, `GRN sent to supplier via ${channels.join(' and ')} by ${sentBy ?? 'BuildOS'}.`].filter(Boolean).join('\n') },
+        });
+        return { receipt: await this.findOne(id), whatsappUrl };
     }
 
     /** The price the order agreed for this material, so stock is valued at cost. */

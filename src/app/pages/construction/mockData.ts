@@ -201,6 +201,9 @@ export function getVendorsByProject(projectId: string): Vendor[] {
   return vendors.filter((v) => v.projectId === projectId);
 }
 
+/** Preferred construction terminology; reads the same persisted records. */
+export const getProjectContractorsByProject = getVendorsByProject;
+
 export function getReportsByProject(projectId: string): DailyReport[] {
   return dailyReports.filter((r) => r.projectId === projectId);
 }

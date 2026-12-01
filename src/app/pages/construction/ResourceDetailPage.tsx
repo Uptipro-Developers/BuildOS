@@ -15,11 +15,14 @@ const statusStyles: Record<string, { badge: string; label: string }> = {
 };
 
 export function ResourceDetailPage() {
-  const { id, vendorId } = useParams<{ id: string; vendorId: string }>();
+  // This route also declares `:resourceId`; keep the page parameter aligned
+  // with the router so project contractor details resolve correctly.
+  const { id, resourceId } = useParams<{ id: string; resourceId: string }>();
   const projectId = id;
   const navigate = useNavigate();
   const project = getProjectById(projectId!);
   const [vendor, setVendor] = useState<Vendor | null>(null);
+  const [loading, setLoading] = useState(true);
   const [projectTasks, setProjectTasks] = useState<Task[]>([]);
 
   const [skilledCount, setSkilledCount] = useState(0);
@@ -41,10 +44,11 @@ export function ResourceDetailPage() {
   useEffect(() => {
     if (!projectId) return;
     let active = true;
+    setLoading(true);
     listVendors(projectId)
       .then((vs) => {
         if (!active) return;
-        const v = vs.find((x) => x.id === vendorId) ?? null;
+        const v = vs.find((x) => x.id === resourceId) ?? null;
         setVendor(v);
         if (v) {
           setSkilledCount(v.skilledCount ?? 0);
@@ -56,7 +60,12 @@ export function ResourceDetailPage() {
           setMargin(v.vendorMargin ?? 30);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setVendor(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     listConstructionTasks(projectId)
       .then((d) => {
         if (active) setProjectTasks(d);
@@ -65,7 +74,15 @@ export function ResourceDetailPage() {
     return () => {
       active = false;
     };
-  }, [projectId, vendorId]);
+  }, [projectId, resourceId]);
+
+  if (loading) {
+    return (
+      <div style={{ backgroundColor: "#F7F8FA" }} className="min-h-screen p-6 flex items-center justify-center">
+        <p className="text-sm text-gray-500">Loading contractor...</p>
+      </div>
+    );
+  }
 
   if (!vendor) {
     return (
@@ -97,7 +114,7 @@ export function ResourceDetailPage() {
     );
   }
 
-  const tasks = projectTasks.filter(t => t.vendorId === vendorId);
+  const tasks = projectTasks.filter(t => t.vendorId === resourceId);
   const workPackages = tasks.filter(t => t.level === 4);
 
   function handleCalculate() {
@@ -203,6 +220,22 @@ export function ResourceDetailPage() {
               <div>
                 <p className="text-xs text-gray-500 mb-0.5">Contract Type</p>
                 <p className="text-sm font-medium text-gray-900">{vendor.contractType}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-0.5">Contact Person</p>
+                <p className="text-sm font-medium text-gray-900">{vendor.contactPerson || "—"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-0.5">Email</p>
+                <p className="text-sm font-medium text-gray-900 break-all">{vendor.email || "—"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-0.5">Phone</p>
+                <p className="text-sm font-medium text-gray-900">{vendor.phone || "—"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-0.5">Address</p>
+                <p className="text-sm font-medium text-gray-900">{vendor.address || "—"}</p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 mb-0.5">Block / Section Assignment</p>

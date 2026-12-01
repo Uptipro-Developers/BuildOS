@@ -60,21 +60,47 @@ export class HrExtrasService {
         for (let index = 0; index < rows.length; index += 1) {
             const row = rows[index];
             const employeeId = String(row?.employeeId ?? '').trim();
-            const employee = await this.prisma.employee.findUnique({ where: { id: employeeId }, include: { department: { select: { name: true } } } });
-            if (!employee) { errors.push({ row: index + 1, message: `Employee ID ${employeeId || '(blank)'} was not found.` }); continue; }
+            const contractorId = String(row?.contractorId ?? '').trim();
+            const taskId = String(row?.taskId ?? '').trim();
+            const personType = contractorId ? 'contractor' : 'employee';
+            if (employeeId && contractorId) { errors.push({ row: index + 1, message: 'Select either an employee or a contractor, not both.' }); continue; }
+            const employee = employeeId
+                ? await this.prisma.employee.findUnique({ where: { id: employeeId }, include: { department: { select: { name: true } } } })
+                : null;
+            const contractor = contractorId
+                ? await this.prisma.vendor.findUnique({ where: { id: contractorId } })
+                : null;
+            if (personType === 'employee' && !employee) { errors.push({ row: index + 1, message: `Employee ID ${employeeId || '(blank)'} was not found.` }); continue; }
+            if (personType === 'contractor' && !contractor) { errors.push({ row: index + 1, message: `Contractor ID ${contractorId || '(blank)'} was not found.` }); continue; }
+            let task: any = taskId ? await this.prisma.constructionTask.findFirst({ where: { id: taskId, projectId } }) : null;
+            if (!task && taskId) {
+                const setup = await this.prisma.projectSetup.findUnique({ where: { projectId }, select: { schedule: true } });
+                const setupTasks = Array.isArray((setup?.schedule as any)?.tasks) ? (setup!.schedule as any).tasks : [];
+                task = setupTasks.find((candidate: any) => String(candidate?.id) === taskId) ?? null;
+            }
+            if (personType === 'contractor' && !task) { errors.push({ row: index + 1, message: 'Select a valid project task for contractor attendance.' }); continue; }
+            if (contractor && task && task.vendorId !== contractor.id && !task.subVendorIds.includes(contractor.id)) {
+                errors.push({ row: index + 1, message: `${contractor.name} is not assigned to ${task.name}.` }); continue;
+            }
             const date = new Date(row?.date);
             if (Number.isNaN(date.getTime())) { errors.push({ row: index + 1, message: 'A valid attendance date is required.' }); continue; }
             const dayStart = new Date(date); dayStart.setHours(0, 0, 0, 0);
             const dayEnd = new Date(dayStart); dayEnd.setDate(dayEnd.getDate() + 1);
             const recordData = {
-                employeeId: employee.id, employeeName: `${employee.firstName} ${employee.lastName}`.trim(),
-                department: employee.department?.name ?? 'Unassigned', date, clockIn: row?.clockIn ? String(row.clockIn) : null,
+                employeeId: employee?.id ?? null,
+                employeeName: employee ? `${employee.firstName} ${employee.lastName}`.trim() : contractor!.name,
+                department: employee?.department?.name ?? (contractor?.trade || 'Contractor'), date, clockIn: row?.clockIn ? String(row.clockIn) : null,
                 clockOut: row?.clockOut ? String(row.clockOut) : null, hoursWorked: Number(row?.hoursWorked ?? 0),
                 status: String(row?.status ?? 'present').toLowerCase(), notes: row?.notes ? String(row.notes) : null,
                 projectId: project.id, projectName: project.name, source: 'project', partnerId: row?.partnerId ? String(row.partnerId) : null,
                 partnerName: row?.partnerName ? String(row.partnerName) : null,
+                personType, contractorId: contractor?.id ?? null, contractorName: contractor?.name ?? null,
+                taskId: task?.id ?? null, taskName: task?.name ?? null,
             };
-            const existing = await this.prisma.attendanceRecord.findFirst({ where: { employeeId: employee.id, projectId, date: { gte: dayStart, lt: dayEnd } } });
+            const existing = await this.prisma.attendanceRecord.findFirst({ where: {
+                ...(employee ? { employeeId: employee.id } : { contractorId: contractor!.id, taskId: task!.id }),
+                projectId, date: { gte: dayStart, lt: dayEnd },
+            } });
             results.push(existing
                 ? await this.prisma.attendanceRecord.update({ where: { id: existing.id }, data: recordData })
                 : await this.prisma.attendanceRecord.create({ data: recordData }));

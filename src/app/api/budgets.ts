@@ -41,6 +41,10 @@ export function createBudget(data: any) {
     return apiFetch(`/budgets`, { method: 'POST', body: JSON.stringify(data) });
 }
 
+export function createBudgetFromEstimate(projectId: string, period: string) {
+    return apiFetch(`/budgets/from-estimate/${encodeURIComponent(projectId)}`, { method: 'POST', body: JSON.stringify({ period }) });
+}
+
 export function updateBudget(id: string, data: any) {
     return apiFetch(`/budgets/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
 }

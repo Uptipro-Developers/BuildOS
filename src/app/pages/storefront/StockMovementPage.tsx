@@ -21,7 +21,10 @@ import {
   getStores,
   getStockTransfers,
   updateStockTransfer,
+  getStoreGrns,
+  acknowledgeStoreGrn,
   type StockTransfer,
+  type StoreGrnCopy,
 } from "../../api/materials";
 import {
   formatDateByGeneralSettings,
@@ -101,13 +104,14 @@ export function StockMovementPage() {
   const [showModal, setShowModal] = useState(false);
   const [showIncoming, setShowIncoming] = useState(false);
   const [transfers, setTransfers] = useState<StockTransfer[]>([]);
+  const [storeGrns, setStoreGrns] = useState<StoreGrnCopy[]>([]);
   const [receiptTransfer, setReceiptTransfer] = useState<StockTransfer | null>(null);
   const [updatingTransfer, setUpdatingTransfer] = useState<string | null>(null);
   const [form, setForm] = useState<typeof BLANK_FORM>({ ...BLANK_FORM });
 
   useEffect(() => {
-    Promise.all([getStockMovements(), getStores(), getMaterials(), getStockTransfers()])
-      .then(([movs, strs, mats, transferRows]) => {
+    Promise.all([getStockMovements(), getStores(), getMaterials(), getStockTransfers(), getStoreGrns()])
+      .then(([movs, strs, mats, transferRows, grnRows]) => {
         setMovements(
           movs.map((m) => ({
             id: m.id,
@@ -133,6 +137,7 @@ export function StockMovementPage() {
         const materialNames = mats.map((m) => m.name);
         setMaterials(materialNames);
         setTransfers(transferRows);
+        setStoreGrns(grnRows);
         setForm((prev) => ({ ...prev, material: prev.material || materialNames[0] || "" }));
       })
       .catch((err: unknown) =>
@@ -167,6 +172,17 @@ export function StockMovementPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to update the stock movement.");
     } finally { setUpdatingTransfer(null); }
+  }
+
+  async function acknowledgeGrn(grn: StoreGrnCopy) {
+    setUpdatingTransfer(grn.id);
+    try {
+      const updated = await acknowledgeStoreGrn(grn.id, grn.items.map((item) => ({ materialName: item.materialName, receivedQty: Number(item.qty ?? item.accepted ?? item.received ?? 0) })));
+      setStoreGrns((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setTransfers(await getStockTransfers());
+      toast.success(`${grn.reference} acknowledged; the store ledgers are updated.`);
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not acknowledge the GRN."); }
+    finally { setUpdatingTransfer(null); }
   }
 
   const storeOptions = stores.length > 0 ? stores : [];
@@ -296,7 +312,7 @@ export function StockMovementPage() {
             onClick={() => setShowIncoming(true)}
             className="relative flex items-center gap-2 border border-teal-200 bg-white text-teal-700 text-sm px-3 py-2 rounded-xl hover:bg-teal-50"
           >
-            <Inbox className="w-4 h-4" /> Incoming Requests
+            <Inbox className="w-4 h-4" /> GRN Inbox ({storeGrns.filter((grn) => grn.status === "pending").length})
             {incomingTransfers.length > 0 && <span className="absolute -right-2 -top-2 min-w-5 rounded-full bg-red-500 px-1.5 py-0.5 text-center text-[10px] font-bold text-white">{incomingTransfers.length}</span>}
           </button>
           <button
@@ -558,7 +574,10 @@ export function StockMovementPage() {
               <button onClick={() => setShowIncoming(false)} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
             </div>
             <div className="flex-1 space-y-3 overflow-y-auto p-6">
-              {incomingTransfers.length === 0 && <div className="rounded-xl border border-dashed border-gray-200 px-6 py-12 text-center text-sm text-gray-400">No incoming stock movement requests.</div>}
+              {storeGrns.some((grn) => ["receiving", "store"].includes(grn.copyType)) && <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">GRN Inbox</h3>}
+              {storeGrns.filter((grn) => ["receiving", "store"].includes(grn.copyType)).map((grn) => <section key={grn.id} className="rounded-xl border border-gray-200 p-4"><div className="flex items-start justify-between gap-4"><div><p className="font-mono text-xs font-semibold text-gray-800">{grn.reference}</p><p className="mt-1 text-sm font-medium text-gray-900">{grn.storeName}</p><p className="text-xs text-gray-500">From {grn.counterpartName || "—"} · {grn.movementType}</p></div><span className={`rounded-full px-2 py-1 text-xs ${grn.status === "pending" ? "bg-amber-50 text-amber-700" : "bg-green-50 text-green-700"}`}>{grn.status}</span></div><div className="mt-3 grid gap-2 sm:grid-cols-2">{grn.items.map((item, index) => <div key={`${item.materialName}-${index}`} className="rounded-lg bg-gray-50 p-2 text-xs"><span className="font-medium text-gray-800">{item.materialName}</span><span className="ml-2 text-gray-500">{item.qty ?? item.accepted ?? item.received ?? 0} {item.unit}</span></div>)}</div>{grn.status === "pending" && <div className="mt-3 flex justify-end"><button disabled={updatingTransfer === grn.id} onClick={() => void acknowledgeGrn(grn)} className="flex items-center gap-2 rounded-lg bg-green-600 px-3 py-2 text-xs font-medium text-white disabled:opacity-50"><CheckCircle className="h-4 w-4" />Acknowledge Receipt</button></div>}</section>)}
+              {storeGrns.some((grn) => ["sending", "supplier"].includes(grn.copyType)) && <><h3 className="pt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">GRN Outbox</h3>{storeGrns.filter((grn) => ["sending", "supplier"].includes(grn.copyType)).map((grn) => <section key={grn.id} className="rounded-xl border border-gray-200 bg-gray-50 p-4"><div className="flex items-start justify-between gap-4"><div><p className="font-mono text-xs font-semibold text-gray-800">{grn.reference}</p><p className="mt-1 text-sm font-medium text-gray-900">{grn.storeName}</p><p className="text-xs text-gray-500">To {grn.counterpartName || "—"} · {grn.movementType}</p></div><span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-700">{grn.status}</span></div><div className="mt-3 grid gap-2 sm:grid-cols-2">{grn.items.map((item, index) => <div key={`${item.materialName}-${index}`} className="rounded-lg bg-white p-2 text-xs"><span className="font-medium text-gray-800">{item.materialName}</span><span className="ml-2 text-gray-500">{item.qty ?? item.accepted ?? item.received ?? 0} {item.unit}</span></div>)}</div></section>)}</>}
+              {incomingTransfers.length === 0 && storeGrns.length === 0 && <div className="rounded-xl border border-dashed border-gray-200 px-6 py-12 text-center text-sm text-gray-400">No incoming stock movement requests.</div>}
               {incomingTransfers.map((transfer) => {
                 const inTransit = String(transfer.status).toLowerCase() === "in transit";
                 return <section key={transfer.id} className="overflow-hidden rounded-xl border border-gray-200">

@@ -1,7 +1,7 @@
 import { apiFetch } from './client';
-import type { Vendor } from '../pages/construction/types';
+import type { ProjectContractor } from '../pages/construction/types';
 
-function mapVendor(v: any): Vendor {
+function mapProjectContractor(v: any): ProjectContractor {
     return {
         id: v.id,
         projectId: v.projectId ?? '',
@@ -24,26 +24,37 @@ function mapVendor(v: any): Vendor {
         isMainContractor: v.isMainContractor ?? undefined,
         subcontractorIds: v.subcontractorIds ?? undefined,
         parentContractorId: v.parentContractorId ?? undefined,
+        contactPerson: v.contactPerson ?? undefined,
+        email: v.email ?? undefined,
+        phone: v.phone ?? undefined,
+        address: v.address ?? undefined,
         representatives: v.representatives ?? undefined,
     };
 }
 
-export async function listVendors(projectId?: string): Promise<Vendor[]> {
+export async function listProjectContractors(projectId?: string): Promise<ProjectContractor[]> {
     const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
     const data = await apiFetch<any[]>(`/vendors${query}`);
-    return (data ?? []).map(mapVendor);
+    return (data ?? []).map(mapProjectContractor);
 }
 
-export async function createVendor(data: Record<string, any>): Promise<Vendor> {
+export async function createProjectContractor(data: Record<string, any>): Promise<ProjectContractor> {
     const res = await apiFetch<any>('/vendors', { method: 'POST', body: JSON.stringify(data) });
-    return mapVendor(res);
+    return mapProjectContractor(res);
 }
 
-export async function updateVendor(id: string, data: Record<string, any>): Promise<Vendor> {
+export async function updateProjectContractor(id: string, data: Record<string, any>): Promise<ProjectContractor> {
     const res = await apiFetch<any>(`/vendors/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
-    return mapVendor(res);
+    return mapProjectContractor(res);
 }
 
-export async function deleteVendor(id: string): Promise<void> {
+export async function deleteProjectContractor(id: string): Promise<void> {
     await apiFetch(`/vendors/${id}`, { method: 'DELETE' });
 }
+
+// Temporary aliases keep existing screens and stored `/vendors` API records
+// operational while construction terminology migrates to Contractor.
+export const listVendors = listProjectContractors;
+export const createVendor = createProjectContractor;
+export const updateVendor = updateProjectContractor;
+export const deleteVendor = deleteProjectContractor;

@@ -17,9 +17,11 @@ const tabs = [
   { label: "Quality", path: "quality", icon: "✅" },
   { label: "HSE", path: "hse", icon: "🛡️" },
   { label: "Documents", path: "documents", icon: "📁" },
+  { label: "Cost Estimate", path: "estimate", icon: "🧮" },
   { label: "Financials", path: "financials", icon: "💰" },
   { label: "Progress", path: "progress", icon: "📊" },
   { label: "Stakeholders", path: "stakeholders", icon: "👥" },
+  { label: "Trustee Communication", path: "trustee-communication", icon: "💬" },
   { label: "Setup", path: "setup", icon: "⚙️" },
 ];
 

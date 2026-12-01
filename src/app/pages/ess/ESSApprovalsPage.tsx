@@ -18,6 +18,7 @@ import {
 import { createActivityRecord } from "../../api/activity-history";
 import { useAuthUser } from "../../utils/useAuthUser";
 import { toast } from "sonner";
+import { acknowledgeStoreGrn, getStoreGrns } from "../../api/materials";
 
 type ESSApprovalType = string;
 type ApprovalStatus = "pending" | "approved" | "rejected";
@@ -40,6 +41,7 @@ interface ESSApproval {
    */
   canApprove?: boolean;
   isRequester?: boolean;
+  grnItems?: Array<{ materialName: string; receivedQty: number }>;
 }
 
 const statusConfig: Record<
@@ -91,8 +93,17 @@ export function ESSApprovalsPage() {
   const [sentInfoFor, setSentInfoFor] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    getApprovals("ess")
-      .then((items) => setApprovals(items as ESSApproval[]))
+    Promise.all([getApprovals("ess").catch(() => []), getStoreGrns().catch(() => [])])
+      .then(([items, grns]) => setApprovals([
+        ...(items as ESSApproval[]),
+        ...grns.filter((grn) => grn.status === "pending" && ["receiving", "store"].includes(grn.copyType)).map((grn) => ({
+          id: `store-grn:${grn.id}`, type: "Store GRN", title: grn.reference, project: grn.storeName,
+          requestedBy: grn.counterpartName || "Storefront", date: grn.createdAt, status: "pending" as const,
+          urgency: grn.dueAt && new Date(grn.dueAt).getTime() <= Date.now() + 24 * 60 * 60 * 1000 ? "urgent" as const : "normal" as const,
+          description: `${grn.movementType === "transfer" ? "Stock transfer" : "Procurement delivery"} awaiting receipt acknowledgement`, canApprove: true,
+          grnItems: grn.items.map((item) => ({ materialName: item.materialName, receivedQty: Number(item.qty ?? item.accepted ?? item.received ?? 0) })),
+        })),
+      ]))
       .catch(() => setApprovals([]));
   }, []);
 
@@ -101,6 +112,13 @@ export function ESSApprovalsPage() {
   }
   function approve(id: string) {
     const item = approvals.find((a) => a.id === id);
+    if (id.startsWith("store-grn:")) {
+      acknowledgeStoreGrn(id.slice("store-grn:".length), item?.grnItems).then(() => {
+        setApprovals((current) => current.map((row) => row.id === id ? { ...row, status: "approved" } : row));
+        toast.success("Store GRN acknowledged and stock movement completed.");
+      }).catch((error) => toast.error(error instanceof Error ? error.message : "Could not acknowledge the GRN."));
+      return;
+    }
     approveItem(id)
       .then(() => {
         toast.success("Request approved.");
@@ -122,6 +140,13 @@ export function ESSApprovalsPage() {
   }
   function reject(id: string) {
     const item = approvals.find((a) => a.id === id);
+    if (id.startsWith("store-grn:")) {
+      acknowledgeStoreGrn(id.slice("store-grn:".length), (item?.grnItems ?? []).map((line) => ({ ...line, receivedQty: 0 }))).then(() => {
+        setApprovals((current) => current.map((row) => row.id === id ? { ...row, status: "rejected" } : row));
+        toast.success("Store GRN recorded with zero quantity received.");
+      }).catch((error) => toast.error(error instanceof Error ? error.message : "Could not record the GRN response."));
+      return;
+    }
     rejectItem(id)
       .then(() => {
         toast.success("Request rejected.");
