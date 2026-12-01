@@ -19,13 +19,18 @@ describe('MaterialsService store-item thresholds and ledger controls', () => {
                 updateMany: jest.fn().mockResolvedValue({ count: 1 }),
                 update: jest.fn(({ data }: any) => Promise.resolve({ id: 'transfer-1', ...data })),
             },
-            materialRequest: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+            materialRequest: {
+                findMany: jest.fn().mockResolvedValue([]),
+                findUniqueOrThrow: jest.fn(),
+                update: jest.fn(({ data }: any) => Promise.resolve({ id: 'request-1', ...data })),
+                create: jest.fn(({ data }: any) => Promise.resolve({ id: 'request-1', ...data })),
+            },
             material: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
             systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
             materialAmendment: { create: jest.fn(), findUniqueOrThrow: jest.fn(), update: jest.fn(({ data }: any) => Promise.resolve({ id: 'amendment-1', ...data })) },
             auditLog: { create: jest.fn() },
         };
-        prisma.$transaction = jest.fn((callback) => callback(prisma));
+        prisma.$transaction = jest.fn((value) => Array.isArray(value) ? Promise.all(value) : value(prisma));
         return {
             prisma,
             service: new MaterialsService(prisma as any, {} as any, { dispatch: jest.fn() } as any),
@@ -197,5 +202,69 @@ describe('MaterialsService store-item thresholds and ledger controls', () => {
         await expect(service.updateTransfer('transfer-1', { status: 'Completed' }))
             .rejects.toThrow('Only 2 unreserved pcs is available');
         expect(prisma.stockMovement.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a backdated material request batch', async () => {
+        const { prisma, service } = makeService();
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
+
+        await expect(service.createRequestBatch({
+            storeId: 'store-1', storeName: 'Main Store', neededBy: yesterday.toISOString(),
+            items: [{ materialName: 'Cement', unit: 'bag', qty: 2 }],
+        })).rejects.toThrow('Due date cannot be in the past');
+        expect(prisma.materialRequest.create).not.toHaveBeenCalled();
+    });
+
+    it('accepts today as a material request due date', async () => {
+        const { service } = makeService();
+        const today = new Date();
+        today.setHours(12, 0, 0, 0);
+
+        await expect(service.createRequestBatch({
+            reference: 'MR-TEST', storeId: 'store-1', storeName: 'Main Store', neededBy: today.toISOString(),
+            items: [{ materialName: 'Cement', unit: 'bag', qty: 2 }],
+        })).resolves.toMatchObject({ reference: 'MR-TEST', items: [expect.objectContaining({ materialName: 'Cement' })] });
+    });
+
+    it('lets the requester edit every row of their pending material request', async () => {
+        const { prisma, service } = makeService();
+        const rows = [
+            { id: 'mr-1', reference: 'MR-1/1', materialName: 'Cement', requestedBy: 'Ada User', status: 'Pending', approvedAt: null, approvedBy: null, prRef: null, fulfillmentMethod: null },
+            { id: 'mr-2', reference: 'MR-1/2', materialName: 'Sand', requestedBy: 'Ada User', status: 'Pending', approvedAt: null, approvedBy: null, prRef: null, fulfillmentMethod: null },
+        ];
+        prisma.materialRequest.findUniqueOrThrow.mockResolvedValue(rows[0]);
+        prisma.materialRequest.findMany.mockResolvedValue(rows);
+
+        await expect(service.editPendingRequestGroup('mr-1', {
+            neededBy: new Date(Date.now() + 86400000).toISOString(), purpose: 'Corrected quantities',
+            items: [{ id: 'mr-1', qty: 4, unit: 'bag' }, { id: 'mr-2', qty: 8, unit: 'tonne' }],
+        }, { name: 'Ada User' })).resolves.toHaveLength(2);
+        expect(prisma.materialRequest.update).toHaveBeenCalledTimes(2);
+        expect(prisma.materialRequest.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'mr-1' }, data: expect.objectContaining({ qty: 4, purpose: 'Corrected quantities' }) }));
+    });
+
+    it('prevents the requester from editing an approved material request', async () => {
+        const { prisma, service } = makeService();
+        const row = { id: 'mr-1', reference: 'MR-1', materialName: 'Cement', requestedBy: 'Ada User', status: 'Approved', approvedAt: new Date(), approvedBy: 'Approver', prRef: null, fulfillmentMethod: 'stock_movement' };
+        prisma.materialRequest.findUniqueOrThrow.mockResolvedValue(row);
+        prisma.materialRequest.findMany.mockResolvedValue([row]);
+
+        await expect(service.editPendingRequestGroup('mr-1', {
+            items: [{ id: 'mr-1', qty: 4, unit: 'bag' }],
+        }, { name: 'Ada User' })).rejects.toThrow('Only pending material requests can be edited');
+        expect(prisma.materialRequest.update).not.toHaveBeenCalled();
+    });
+
+    it('prevents another user from editing a pending material request', async () => {
+        const { prisma, service } = makeService();
+        const row = { id: 'mr-1', reference: 'MR-1', materialName: 'Cement', requestedBy: 'Ada User', status: 'Pending', approvedAt: null, approvedBy: null, prRef: null, fulfillmentMethod: null };
+        prisma.materialRequest.findUniqueOrThrow.mockResolvedValue(row);
+        prisma.materialRequest.findMany.mockResolvedValue([row]);
+
+        await expect(service.editPendingRequestGroup('mr-1', {
+            items: [{ id: 'mr-1', qty: 4, unit: 'bag' }],
+        }, { name: 'Another User' })).rejects.toThrow('You can edit only material requests that you created');
+        expect(prisma.materialRequest.update).not.toHaveBeenCalled();
     });
 });

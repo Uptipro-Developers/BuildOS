@@ -132,6 +132,10 @@ export class MaterialsController {
     async createRequest(@Body() body: any, @Req() req?: any) {
         await this.assertStoreScope(req, String(body?.storeId ?? ''), 'p_storefront_material_requests'); return this.svc.createRequest(body);
     }
+    @Patch('material-requests/:id/requester-edit')
+    editPendingRequest(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
+        return this.svc.editPendingRequestGroup(id, body, this.actor(req));
+    }
     /**
      * Status changes to approved/rejected are checked against the Workflow Approval
      * configuration, and a requester may not decide their own request.
