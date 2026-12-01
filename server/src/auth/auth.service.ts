@@ -9,6 +9,7 @@ import { RedisService } from '../redis/redis.service';
 import { RedisKeys } from '../redis/redis.constants';
 import { EmailTemplateService } from '../email/email-template.service';
 import type { User } from '@prisma/client';
+import { ContractorAccessService } from '../contractor-access/contractor-access.service';
 
 @Injectable()
 export class AuthService {
@@ -22,6 +23,7 @@ export class AuthService {
         private mailQueue: MailQueueService,
         private redis: RedisService,
         private emailTemplates: EmailTemplateService,
+        private contractorAccess: ContractorAccessService,
     ) { }
 
     private parseDurationToMs(value: string): number {
@@ -334,6 +336,9 @@ export class AuthService {
             });
             assignedApps = dbUser?.assignedApps ?? [];
         }
+
+        const contractor = await this.contractorAccess.profileForUser(user.id);
+        if (contractor) assignedApps = this.contractorAccess.moduleAccess(contractor);
 
         // ESS is every employee's baseline — it is where they raise their own
         // requests, so it is never something to be assigned or withheld. Without

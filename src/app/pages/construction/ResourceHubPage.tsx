@@ -107,7 +107,7 @@ export function ResourceHubPage() {
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">Resources</h1>
         <p className="text-sm text-gray-500 mt-0.5">
-          Overview of projects, vendors, and staff across the organization
+          Overview of projects, contractors, and staff across the organization
         </p>
       </div>
 
@@ -250,7 +250,7 @@ export function ResourceHubPage() {
           },
           {
             label: "Contractors & Subcontractors",
-            desc: "Manage vendor contracts and performance",
+            desc: "Manage contractor contracts and performance",
             link: "/apps/procurement",
             icon: <Truck className="w-4 h-4" />,
           },

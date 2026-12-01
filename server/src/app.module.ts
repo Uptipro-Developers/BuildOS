@@ -81,6 +81,7 @@ import { PaymentTermsModule } from './payment-terms/payment-terms.module';
 import { ResponsibilitiesModule } from './responsibilities/responsibilities.module';
 import { ProjectBoqModule } from './project-boq/project-boq.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { ContractorAccessModule } from './contractor-access/contractor-access.module';
 
 @Module({
     imports: [
@@ -97,6 +98,7 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
         // payroll, attendance and the employee record alike.
         HrSetupModule,
         NotificationsModule,
+        ContractorAccessModule,
         WorkflowsModule,
         IntegrationsModule,
         ProjectsModule,

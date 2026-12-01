@@ -78,4 +78,10 @@ export class GoodsReceiptsController {
     notifySupplier(@Param('id') id: string, @Body() body: any) {
         return this.goodsReceipts.notifySupplier(id, body ?? {});
     }
+
+    @Post(':id/send-to-supplier')
+    @RequiresProcess('p_goods_receipt', 'edit')
+    sendToSupplier(@Param('id') id: string, @Body() body: any, @Req() req: Request) {
+        return this.goodsReceipts.sendToSupplier(id, body ?? {}, this.identity(req));
+    }
 }

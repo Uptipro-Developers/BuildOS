@@ -47,7 +47,7 @@ import { useResources } from "../../contexts/ResourceContext";
 import { SearchableMultiSelect } from "../../components/SearchableMultiSelect";
 import { getProject } from "../../api/projects";
 import { fetchEmployees } from "../../api/employees";
-import { fetchSuppliers } from "../../api/suppliers";
+import { listProjectContractors } from "../../api/vendors";
 import {
   createMaterialRequest,
   searchMaterials,
@@ -114,6 +114,61 @@ function levelMaps(levels: { level: number; name: string; prefix: string }[]) {
 function isLegalParent(parentLevel: number, level: number, ordered: number[]) {
   const idx = ordered.indexOf(level);
   return idx > 0 && parentLevel === ordered[idx - 1];
+}
+
+/**
+ * Project-generated resource references in older setup payloads can be missing
+ * or duplicated. Roles need a durable, type-qualified identity so one employee
+ * cannot accidentally share another employee's selected role.
+ */
+function employeeRoleIdentity(resource: HumanResource) {
+  return `employee:${resource.employeeId || resource.id || resource.name}`;
+}
+
+function contractorRoleIdentity(resource: HumanResource) {
+  return `contractor:${resource.id || "legacy"}:${resource.name}`;
+}
+
+function representativeRoleIdentity(vendorId: string, representativeId: string) {
+  return `representative:${vendorId}:${representativeId}`;
+}
+
+function migrateHumanResourceRoles(
+  staff: HumanResource[],
+  contractors: HumanResource[],
+  vendors: Vendor[],
+  roles: HumanResourceRole[],
+) {
+  const migrated: HumanResourceRole[] = [];
+  const consumedLegacyIds = new Set<string>();
+  const migrate = (identity: string, legacyId?: string) => {
+    const current = roles.find((role) => role.humanResourceId === identity);
+    if (current) {
+      migrated.push(current);
+      return;
+    }
+    if (!legacyId || consumedLegacyIds.has(legacyId)) return;
+    const legacy = roles.find((role) => role.humanResourceId === legacyId);
+    if (!legacy) return;
+    consumedLegacyIds.add(legacyId);
+    migrated.push({ ...legacy, humanResourceId: identity });
+  };
+
+  staff.forEach((resource) =>
+    migrate(employeeRoleIdentity(resource), resource.id),
+  );
+  contractors.forEach((resource) =>
+    migrate(contractorRoleIdentity(resource), resource.id),
+  );
+  vendors.forEach((vendor) =>
+    (vendor.representatives || []).forEach((representative) =>
+      migrate(
+        representativeRoleIdentity(vendor.id, representative.id),
+        representative.id,
+      ),
+    ),
+  );
+  return migrated;
 }
 
 export function ProjectSetupPage() {
@@ -325,6 +380,28 @@ export function ProjectSetupPage() {
   const [contractorForm, setContractorForm] = useState(EMPTY_CONTRACTOR_FORM);
   const [projectContractors, setProjectContractors] = useState<HumanResource[]>(
     [],
+  );
+  // Selection keys are intentionally separate from persisted resource ids.
+  // Older setup payloads can contain missing or duplicated generated ids; when
+  // those ids were used as checkbox values, clicking one row selected every
+  // row with the same value. The unique key isolates the UI while resourceId
+  // remains the value written to the assignment.
+  const humanAssignmentChoices = useMemo(
+    () => [
+      ...projectStaff.map((resource, index) => ({
+        key: `employee:${resource.employeeId || resource.id || "legacy"}:${index}`,
+        resourceId: resource.id,
+        label: `${resource.name} — ${resource.trade}`,
+        group: "Employees",
+      })),
+      ...projectContractors.map((resource, index) => ({
+        key: `contractor:${resource.id || resource.name || "legacy"}:${index}`,
+        resourceId: resource.id,
+        label: `${resource.name} — ${resource.trade}${resource.payRate ? ` (${getCurrencySymbol()}${formatNumberByGeneralSettings(resource.payRate)}/${resource.payRateUnit})` : ""}`,
+        group: "Contractors",
+      })),
+    ],
+    [projectStaff, projectContractors],
   );
   const [selectedContractorIds, setSelectedContractorIds] = useState<string[]>(
     [],
@@ -734,12 +811,20 @@ export function ProjectSetupPage() {
         }
         if (data.humanResources) {
           const hr = data.humanResources as any;
-          if (Array.isArray(hr.staff)) setProjectStaff(hr.staff);
-          if (Array.isArray(hr.contractors))
-            setProjectContractors(hr.contractors);
-          if (Array.isArray(hr.vendors)) setProjectVendors(hr.vendors);
-          if (Array.isArray(hr.humanResourceRoles))
-            setHumanResourceRoles(hr.humanResourceRoles);
+          const staff = Array.isArray(hr.staff) ? hr.staff : [];
+          const contractors = Array.isArray(hr.contractors)
+            ? hr.contractors
+            : [];
+          const vendors = Array.isArray(hr.vendors) ? hr.vendors : [];
+          const roles = Array.isArray(hr.humanResourceRoles)
+            ? hr.humanResourceRoles
+            : [];
+          setProjectStaff(staff);
+          setProjectContractors(contractors);
+          setProjectVendors(vendors);
+          setHumanResourceRoles(
+            migrateHumanResourceRoles(staff, contractors, vendors, roles),
+          );
         }
         if (data.dailyReporting) {
           const dr = data.dailyReporting as any;
@@ -783,9 +868,9 @@ export function ProjectSetupPage() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [emps, sups, tsk, cls, eqp] = await Promise.all([
+      const [emps, contractorCompanies, tsk, cls, eqp] = await Promise.all([
         fetchEmployees().catch(() => [] as any[]),
-        fetchSuppliers().catch(() => [] as any[]),
+        listProjectContractors().catch(() => [] as any[]),
         getTasks().catch(() => [] as any[]),
         getClusters().catch(() => [] as any[]),
         getEquipment().catch(() => [] as any[]),
@@ -798,22 +883,7 @@ export function ProjectSetupPage() {
           .filter(Boolean),
       );
       setAllVendors(
-        (sups as any[]).map((s) => ({
-          id: s.id,
-          name: s.name,
-          trade: Array.isArray(s.category)
-            ? (s.category[0] ?? "")
-            : (s.category ?? ""),
-          contractType: "Labor-only",
-          isNominated: false,
-          contractSum: 0,
-          blockAssignment: "",
-          skilledCount: 0,
-          unskilledCount: 0,
-          mandaysEstimate: 0,
-          status: "Awarded",
-          isMainContractor: false,
-        })),
+        (contractorCompanies as any[]).filter((contractor) => contractor?.id),
       );
       setAllTasks(tsk as any[]);
       setClusters((cls as any[]).map((c) => c.name).filter(Boolean));
@@ -930,7 +1000,11 @@ export function ProjectSetupPage() {
         return;
       }
     }
-    const prefix = LEVEL_PREFIX[taskForm.level];
+    const prefix =
+      LEVEL_PREFIX[taskForm.level] ||
+      ({ 1: "ST", 2: "SM", 3: "SS", 4: "WP" } as Record<number, string>)[
+        taskForm.level
+      ];
     const newId = `${prefix}-${String(maxTaskId).padStart(3, "0")}`;
     const s = taskForm.plannedStart || new Date().toISOString().split("T")[0];
     const e =
@@ -1052,7 +1126,12 @@ export function ProjectSetupPage() {
             }
           }
           maxLvl++;
-          const prefix = LEVEL_PREFIX[level as 1 | 2 | 3 | 4];
+          const prefix =
+            LEVEL_PREFIX[level as 1 | 2 | 3 | 4] ||
+            ({ 1: "ST", 2: "SM", 3: "SS", 4: "WP" } as Record<
+              number,
+              string
+            >)[level];
           const id = `${prefix}-${String(maxLvl).padStart(3, "0")}`;
           const s = start || new Date().toISOString().split("T")[0];
           const e =
@@ -1124,21 +1203,63 @@ export function ProjectSetupPage() {
     });
   }, [allVendors]);
 
+  // Repair legacy project selections created with a generated reference such
+  // as "undefined-001". The global catalogue id is the durable identity used
+  // by task assignments and the project Resources page.
+  useEffect(() => {
+    if (allVendors.length === 0 || projectVendors.length === 0) return;
+    const replacements = new Map<string, string>();
+    const repaired = projectVendors.map((selected) => {
+      if (selected.id && !selected.id.toLowerCase().includes("undefined")) {
+        return selected;
+      }
+      const catalogue = allVendors.find(
+        (candidate) =>
+          candidate.name?.trim().toLowerCase() ===
+          selected.name?.trim().toLowerCase(),
+      );
+      if (!catalogue?.id) return selected;
+      replacements.set(selected.id, catalogue.id);
+      return { ...selected, id: catalogue.id };
+    });
+    if (replacements.size === 0) return;
+    setProjectVendors(repaired);
+    setProjectTasks((tasks) =>
+      tasks.map((task) => ({
+        ...task,
+        vendorId: task.vendorId
+          ? replacements.get(task.vendorId) ?? task.vendorId
+          : null,
+        subVendorIds: (task.subVendorIds || []).map(
+          (id) => replacements.get(id) ?? id,
+        ),
+      })),
+    );
+    setResourceAssignments((assignments) =>
+      assignments.map((assignment) => ({
+        ...assignment,
+        humanResourceId:
+          replacements.get(assignment.humanResourceId || "") ??
+          assignment.humanResourceId,
+      })),
+    );
+  }, [allVendors, projectVendors]);
+
   const addVendor = async () => {
     if (selectedVendorIds.length === 0) return;
     const existingNames = new Set(projectVendors.map((v) => v.name));
-    // Promise.all with an async map: each row's reference is allocated on the
-    // server now, and a plain .map callback cannot await.
-    const newV: Vendor[] = await Promise.all(
+    const newV: Vendor[] =
       selectedVendorIds
         .filter((id) => {
-          const v = allVendors.find((x) => x.id === id);
+          const v = allVendors.find((x) => x.id === id)!;
           return v && !existingNames.has(v.name);
         })
-        .map(async (id) => {
+        .map((id) => {
           const v = allVendors.find((x) => x.id === id);
           return {
-            id: await allocate("Vendor"),
+            // Keep the catalogue contractor id. Generating another reference
+            // here broke task assignment and could produce an undefined id.
+            id: v.id,
             projectId: projectId!,
             assignedWorkPackages: [],
             name: v?.name || "",
@@ -1154,9 +1275,13 @@ export function ProjectSetupPage() {
             isMainContractor: v?.isMainContractor || false,
             subcontractorIds: v?.subcontractorIds || [],
             parentContractorId: v?.parentContractorId || undefined,
+            contactPerson: v?.contactPerson || undefined,
+            email: v?.email || undefined,
+            phone: v?.phone || undefined,
+            address: v?.address || undefined,
+            representatives: v?.representatives || [],
           };
-        }),
-    );
+        });
     setProjectVendors((prev) => [...prev, ...newV]);
     setSelectedVendorIds([]);
   };
@@ -2505,7 +2630,6 @@ export function ProjectSetupPage() {
                   : null;
                 const availableMains = projectVendors.filter(
                   (v) =>
-                    v.isMainContractor &&
                     v.id !== task.vendorId &&
                     !(task.subVendorIds || []).includes(v.id),
                 );
@@ -2610,7 +2734,7 @@ export function ProjectSetupPage() {
                           </button>
                         </div>
                       </div>
-                    ) : projectVendors.some((v) => v.isMainContractor) ? (
+                    ) : projectVendors.length > 0 ? (
                       <select
                         value=""
                         onChange={(e) => {
@@ -2642,10 +2766,8 @@ export function ProjectSetupPage() {
                           backgroundColor: "#F7F8FA",
                         }}
                       >
-                        <option value="">Set main contractor…</option>
-                        {projectVendors
-                          .filter((v) => v.isMainContractor)
-                          .map((v) => (
+                        <option value="">Assign contractor…</option>
+                        {projectVendors.map((v) => (
                             <option key={v.id} value={v.id}>
                               {v.name} — {v.trade}
                             </option>
@@ -2653,8 +2775,8 @@ export function ProjectSetupPage() {
                       </select>
                     ) : (
                       <p className="text-xs text-gray-400 italic">
-                        No main contractors registered. Mark a contractor as
-                        "Main" in the Contractors step.
+                        No contractors selected for this project. Select them
+                        in the Human Resources step first.
                       </p>
                     )}
                   </div>
@@ -2784,13 +2906,13 @@ export function ProjectSetupPage() {
                     ) : (
                       subs.length > 0 && (
                         <p className="text-xs text-gray-400 italic">
-                          All vendors assigned
+                          All contractors assigned
                         </p>
                       )
                     )}
                     {projectVendors.length === 0 && (
                       <p className="text-xs text-gray-400 italic">
-                        No vendors registered. Add contractors first.
+                        No contractors registered. Add contractors first.
                       </p>
                     )}
                   </div>
@@ -2813,11 +2935,14 @@ export function ProjectSetupPage() {
                           <button
                             key={rt}
                             onClick={() =>
-                              setAssignForm({
-                                ...assignForm,
-                                resourceType: rt,
-                                resourceId: "",
-                              })
+                              {
+                                setAssignForm({
+                                  ...assignForm,
+                                  resourceType: rt,
+                                  resourceId: "",
+                                });
+                                setSelectedResourceIds([]);
+                              }
                             }
                             className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${assignForm.resourceType === rt
                               ? rt === "human"
@@ -2861,18 +2986,11 @@ export function ProjectSetupPage() {
                       projectStaff.length + projectContractors.length > 0 && (
                         <div className="mb-16">
                           <SearchableMultiSelect
-                            options={[
-                              ...projectStaff.map((r) => ({
-                                label: `${r.name} — ${r.trade}`,
-                                value: r.id,
-                                group: "Employees",
-                              })),
-                              ...projectContractors.map((r) => ({
-                                label: `${r.name} — ${r.trade}${r.payRate ? ` (${getCurrencySymbol()}${formatNumberByGeneralSettings(r.payRate)}/${r.payRateUnit})` : ""}`,
-                                value: r.id,
-                                group: "Contractors",
-                              })),
-                            ]}
+                            options={humanAssignmentChoices.map((choice) => ({
+                              label: choice.label,
+                              value: choice.key,
+                              group: choice.group,
+                            }))}
                             value={selectedResourceIds}
                             onChange={setSelectedResourceIds}
                             placeholder="Select employees or individual contractors..."
@@ -3027,23 +3145,31 @@ export function ProjectSetupPage() {
                         return;
                       const now = Date.now();
                       const newAssignments: ResourceAssignment[] =
-                        selectedResourceIds.map((rid, i) => ({
+                        selectedResourceIds.map((selectionId, i) => {
+                          const persistedResourceId =
+                            assignForm.resourceType === "human"
+                              ? humanAssignmentChoices.find(
+                                  (choice) => choice.key === selectionId,
+                                )?.resourceId || selectionId
+                              : selectionId;
+                          return ({
                           id: `RA-${now + i}`,
                           taskId: assignModalTaskId,
                           projectId: projectId || "",
                           resourceType: assignForm.resourceType,
                           ...(assignForm.resourceType === "human"
-                            ? { humanResourceId: rid }
+                            ? { humanResourceId: persistedResourceId }
                             : {}),
                           ...(assignForm.resourceType === "material"
-                            ? { materialResourceId: rid }
+                            ? { materialResourceId: persistedResourceId }
                             : {}),
                           ...(assignForm.resourceType === "equipment"
-                            ? { equipmentResourceId: rid }
+                            ? { equipmentResourceId: persistedResourceId }
                             : {}),
                           plannedQty: assignForm.plannedQty,
                           plannedCost: assignForm.plannedCost,
-                        }));
+                          });
+                        });
                       setResourceAssignments((prev) => [
                         ...prev,
                         ...newAssignments,
@@ -3999,9 +4125,11 @@ export function ProjectSetupPage() {
                 </h3>
               </div>
               <div className="divide-y" style={{ borderColor: "#E2E8F0" }}>
-                {projectStaff.map((s) => (
+                {projectStaff.map((s) => {
+                  const roleIdentity = employeeRoleIdentity(s);
+                  return (
                   <div
-                    key={s.id}
+                    key={roleIdentity}
                     className="flex items-center justify-between px-5 py-2.5 text-sm"
                   >
                     <div className="flex items-center gap-2">
@@ -4022,13 +4150,13 @@ export function ProjectSetupPage() {
                       <select
                         value={
                           humanResourceRoles.find(
-                            (r) => r.humanResourceId === s.id,
+                            (r) => r.humanResourceId === roleIdentity,
                           )?.projectRoleId || ""
                         }
                         onChange={(e) =>
                           e.target.value
-                            ? assignRoleToResource(s.id, e.target.value)
-                            : removeRoleFromResource(s.id)
+                            ? assignRoleToResource(roleIdentity, e.target.value)
+                            : removeRoleFromResource(roleIdentity)
                         }
                         className="px-2 py-1 text-xs rounded border"
                         style={{ borderColor: "#E2E8F0" }}
@@ -4040,17 +4168,20 @@ export function ProjectSetupPage() {
                           </option>
                         ))}
                       </select>
-                      {getResourceRole(s.id) && (
+                      {getResourceRole(roleIdentity) && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
-                          {getResourceRole(s.id)}
+                          {getResourceRole(roleIdentity)}
                         </span>
                       )}
                     </div>
                   </div>
-                ))}
-                {projectContractors.map((c) => (
+                  );
+                })}
+                {projectContractors.map((c) => {
+                  const roleIdentity = contractorRoleIdentity(c);
+                  return (
                   <div
-                    key={c.id}
+                    key={roleIdentity}
                     className="flex items-center justify-between px-5 py-2.5 text-sm"
                   >
                     <div className="flex items-center gap-2">
@@ -4071,13 +4202,13 @@ export function ProjectSetupPage() {
                       <select
                         value={
                           humanResourceRoles.find(
-                            (r) => r.humanResourceId === c.id,
+                            (r) => r.humanResourceId === roleIdentity,
                           )?.projectRoleId || ""
                         }
                         onChange={(e) =>
                           e.target.value
-                            ? assignRoleToResource(c.id, e.target.value)
-                            : removeRoleFromResource(c.id)
+                            ? assignRoleToResource(roleIdentity, e.target.value)
+                            : removeRoleFromResource(roleIdentity)
                         }
                         className="px-2 py-1 text-xs rounded border"
                         style={{ borderColor: "#E2E8F0" }}
@@ -4089,24 +4220,31 @@ export function ProjectSetupPage() {
                           </option>
                         ))}
                       </select>
-                      {getResourceRole(c.id) && (
+                      {getResourceRole(roleIdentity) && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-100 text-purple-700">
-                          {getResourceRole(c.id)}
+                          {getResourceRole(roleIdentity)}
                         </span>
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
                 {projectVendors
                   .flatMap((v) =>
                     (v.representatives || []).map((r) => ({
                       ...r,
+                      vendorId: v.id,
                       companyName: v.name,
                     })),
                   )
-                  .map((r) => (
+                  .map((r) => {
+                    const roleIdentity = representativeRoleIdentity(
+                      r.vendorId,
+                      r.id,
+                    );
+                    return (
                     <div
-                      key={r.id}
+                      key={roleIdentity}
                       className="flex items-center justify-between px-5 py-2.5 text-sm"
                     >
                       <div className="flex items-center gap-2">
@@ -4127,13 +4265,13 @@ export function ProjectSetupPage() {
                         <select
                           value={
                             humanResourceRoles.find(
-                              (hr) => hr.humanResourceId === r.id,
+                              (hr) => hr.humanResourceId === roleIdentity,
                             )?.projectRoleId || ""
                           }
                           onChange={(e) =>
                             e.target.value
-                              ? assignRoleToResource(r.id, e.target.value)
-                              : removeRoleFromResource(r.id)
+                              ? assignRoleToResource(roleIdentity, e.target.value)
+                              : removeRoleFromResource(roleIdentity)
                           }
                           className="px-2 py-1 text-xs rounded border"
                           style={{ borderColor: "#E2E8F0" }}
@@ -4145,14 +4283,15 @@ export function ProjectSetupPage() {
                             </option>
                           ))}
                         </select>
-                        {getResourceRole(r.id) && (
+                        {getResourceRole(roleIdentity) && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700">
-                            {getResourceRole(r.id)}
+                            {getResourceRole(roleIdentity)}
                           </span>
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
               </div>
             </div>
           </>

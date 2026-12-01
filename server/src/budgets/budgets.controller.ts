@@ -26,6 +26,11 @@ export class BudgetsController {
         return this.budgetsService.create(body);
     }
 
+    @Post('from-estimate/:projectId')
+    fromEstimate(@Param('projectId') projectId: string, @Body() body: any) {
+        return this.budgetsService.fromProjectEstimate(projectId, body?.period);
+    }
+
     @Patch(':id')
     update(@Param('id') id: string, @Body() body: any) {
         return this.budgetsService.update(id, body);

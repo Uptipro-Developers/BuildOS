@@ -6,7 +6,7 @@ import {
   useEffect,
   type ReactNode,
 } from "react";
-import type { Vendor } from "../pages/construction/types";
+import type { ProjectContractor, Vendor } from "../pages/construction/types";
 import {
   listContractors,
   createContractor as apiCreateContractor,
@@ -36,10 +36,14 @@ export interface IndividualContractor {
 
 interface ResourceContextType {
   contractors: IndividualContractor[];
+  projectContractors: ProjectContractor[];
   vendors: Vendor[];
   addContractor: (c: Omit<IndividualContractor, "id">) => void;
   updateContractor: (id: string, c: Partial<IndividualContractor>) => void;
   removeContractor: (id: string) => void;
+  addProjectContractor: (v: Omit<ProjectContractor, "id">) => void;
+  updateProjectContractor: (id: string, v: Partial<ProjectContractor>) => void;
+  removeProjectContractor: (id: string) => void;
   addVendor: (v: Omit<Vendor, "id">) => void;
   updateVendor: (id: string, v: Partial<Vendor>) => void;
   removeVendor: (id: string) => void;
@@ -117,10 +121,14 @@ export function ResourceProvider({ children }: { children: ReactNode }) {
     <ResourceContext.Provider
       value={{
         contractors,
+        projectContractors: vendors,
         vendors,
         addContractor,
         updateContractor,
         removeContractor,
+        addProjectContractor: addVendor,
+        updateProjectContractor: updateVendor,
+        removeProjectContractor: removeVendor,
         addVendor,
         updateVendor,
         removeVendor,

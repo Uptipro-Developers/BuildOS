@@ -35,7 +35,7 @@ export interface GoodsReceiptPO {
     } | null;
     sentToFinance?: boolean;
     financeRef?: string | null;
-    supplier?: { email?: string | null } | null;
+    supplier?: { email?: string | null; phone?: string | null } | null;
 }
 
 export interface GoodsReceipt {
@@ -54,6 +54,7 @@ export interface GoodsReceipt {
     notes?: string | null;
     stockPostedAt?: string | null;
     items: GoodsReceiptItem[];
+    deliveryLogs?: Array<{ id: string; channel: string; recipient: string; status: string; sentBy?: string | null; sentAt: string }>;
     purchaseOrder?: GoodsReceiptPO | null;
     /** Legacy compatibility field; GRNs no longer require approval. */
     canDecide?: boolean;
@@ -117,3 +118,10 @@ export const notifyGoodsReceiptSupplier = (
         method: 'POST',
         body: JSON.stringify(payload),
     });
+
+export const sendGoodsReceiptToSupplier = (
+    id: string,
+    payload: { channels: Array<'email' | 'whatsapp'>; email?: string; phone?: string; message?: string },
+) => apiFetch<{ receipt: GoodsReceipt; whatsappUrl?: string | null }>(`/goods-receipts/${id}/send-to-supplier`, {
+    method: 'POST', body: JSON.stringify(payload),
+});

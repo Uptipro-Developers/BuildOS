@@ -15,6 +15,7 @@ import {
   Mail,
   Send,
   Package,
+  MessageCircle,
 } from "lucide-react";
 import { notifyLoadFailure } from "../../utils/loadFailure";
 import { getReferenceData } from "../../api/reference-data";
@@ -26,6 +27,7 @@ import {
   rejectGoodsReceipt,
   sendGoodsReceiptToFinance,
   notifyGoodsReceiptSupplier,
+  sendGoodsReceiptToSupplier,
   type GoodsReceipt,
   type GoodsReceiptItem,
 } from "../../api/goods-receipts";
@@ -541,6 +543,45 @@ function NotifySupplierModal({
   );
 }
 
+function SendGrnModal({ grn, onClose, onDone }: { grn: GoodsReceipt; onClose: () => void; onDone: (updated: GoodsReceipt) => void }) {
+  const [emailEnabled, setEmailEnabled] = useState(Boolean(grn.purchaseOrder?.supplier?.email));
+  const [whatsappEnabled, setWhatsappEnabled] = useState(false);
+  const [email, setEmail] = useState(grn.purchaseOrder?.supplier?.email ?? "");
+  const [phone, setPhone] = useState(grn.purchaseOrder?.supplier?.phone ?? "");
+  const [saving, setSaving] = useState(false);
+  const summary = useMemo(() => [
+    `Dear ${grn.supplierName},`, "",
+    `This is your current Goods Receipt Note ${grn.reference} for purchase order ${grn.poRef ?? grn.purchaseOrderId}.`,
+    `Receipt status: ${grn.status.replace(/_/g, " ")}`, "",
+    ...grn.items.map((item) => `- ${item.material}: ordered ${item.ordered} ${item.unit}, received ${item.received}, accepted ${item.accepted}, rejected ${item.rejected}`),
+    "", `Received by: ${grn.receivedBy || "—"}`, `Receiving store: ${grn.storeName || "—"}`, "", "Regards,", "Procurement Team",
+  ].join("\n"), [grn]);
+  const [message, setMessage] = useState(summary);
+
+  async function send() {
+    const channels: Array<"email" | "whatsapp"> = [];
+    if (emailEnabled) channels.push("email");
+    if (whatsappEnabled) channels.push("whatsapp");
+    if (!channels.length) { toast.error("Select Email and/or WhatsApp."); return; }
+    setSaving(true);
+    try {
+      const result = await sendGoodsReceiptToSupplier(grn.id, { channels, email, phone, message });
+      if (result.whatsappUrl) window.open(result.whatsappUrl, "_blank", "noopener,noreferrer");
+      onDone(result.receipt);
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not send the GRN."); }
+    finally { setSaving(false); }
+  }
+
+  return <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"><div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+    <div className="flex items-center justify-between px-6 py-4 border-b"><div><h2 className="font-semibold text-gray-900">Send GRN to Supplier</h2><p className="text-xs text-gray-500">{grn.reference} · {grn.supplierName}</p></div><button onClick={onClose}><X className="w-5 h-5 text-gray-400" /></button></div>
+    <div className="p-6 space-y-4"><div><p className="text-xs font-medium text-gray-600 mb-2">Delivery channels</p><div className="grid sm:grid-cols-2 gap-3">
+      <label className={`rounded-xl border p-3 ${emailEnabled ? "border-amber-500 bg-amber-50" : "border-gray-200"}`}><span className="flex items-center gap-2 font-medium text-sm"><input type="checkbox" checked={emailEnabled} onChange={(e) => setEmailEnabled(e.target.checked)} /><Mail className="w-4 h-4" />Email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="supplier@email.com" className="mt-2 w-full rounded-lg border px-3 py-2 text-sm" /></label>
+      <label className={`rounded-xl border p-3 ${whatsappEnabled ? "border-green-500 bg-green-50" : "border-gray-200"}`}><span className="flex items-center gap-2 font-medium text-sm"><input type="checkbox" checked={whatsappEnabled} onChange={(e) => setWhatsappEnabled(e.target.checked)} /><MessageCircle className="w-4 h-4" />WhatsApp</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Supplier phone" className="mt-2 w-full rounded-lg border px-3 py-2 text-sm" /></label>
+    </div></div><div><label className="block text-xs font-medium text-gray-600 mb-1">GRN message preview</label><textarea rows={13} value={message} onChange={(e) => setMessage(e.target.value)} className="w-full rounded-lg border px-3 py-2 font-mono text-xs" /></div><p className="text-xs text-gray-500">WhatsApp opens with the message prefilled. Confirm the send in WhatsApp to complete delivery.</p>{Boolean(grn.deliveryLogs?.length) && <div className="rounded-xl border bg-gray-50 p-3"><p className="text-xs font-semibold text-gray-700 mb-2">Delivery history</p>{grn.deliveryLogs!.slice(0, 5).map((log) => <p key={log.id} className="text-xs text-gray-500">{new Date(log.sentAt).toLocaleString()} · {log.channel} · {log.recipient} · {log.status.replace(/_/g, " ")}</p>)}</div>}</div>
+    <div className="flex justify-end gap-3 border-t px-6 py-4"><button onClick={onClose} className="rounded-xl border px-4 py-2 text-sm">Cancel</button><button onClick={() => void send()} disabled={saving || !message.trim()} className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"><Send className="w-4 h-4" />{saving ? "Sending…" : "Send GRN"}</button></div>
+  </div></div>;
+}
+
 /** A read-only view of the record — what arrived, against what was ordered. */
 function GoodsReceiptDocumentModal({ grn, onClose }: { grn: GoodsReceipt; onClose: () => void }) {
   const usePending = grn.status === "pending_approval";
@@ -645,6 +686,7 @@ export function GoodsReceiptPage() {
   const [recordTarget, setRecordTarget] = useState<{ grn: GoodsReceipt; mode: RecordMode } | null>(null);
   const [rejectNoteTarget, setRejectNoteTarget] = useState<GoodsReceipt | null>(null);
   const [notifyTarget, setNotifyTarget] = useState<GoodsReceipt | null>(null);
+  const [sendGrnTarget, setSendGrnTarget] = useState<GoodsReceipt | null>(null);
   const [documentTarget, setDocumentTarget] = useState<GoodsReceipt | null>(null);
   const [outrightRejectTarget, setOutrightRejectTarget] = useState<GoodsReceipt | null>(null);
   const [outrightRejectReason, setOutrightRejectReason] = useState("");
@@ -683,7 +725,7 @@ export function GoodsReceiptPage() {
     try {
       const updated = await acceptGoodsReceipt(grn.id);
       replace(updated);
-      toast.success(`${updated.reference} accepted and posted to stock.`);
+      toast.success(`${updated.reference} finalised; the destination store GRN is awaiting acknowledgement.`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not accept the record.");
     } finally {
@@ -775,6 +817,12 @@ export function GoodsReceiptPage() {
         )}
         {DECIDED_STATUSES.includes(grn.status) && (
           <>
+            <RowAction
+              icon={<Send className="w-3.5 h-3.5" />}
+              label="Send GRN to Supplier"
+              tone="primary"
+              onClick={() => setSendGrnTarget(grn)}
+            />
             {outstanding && (
               <RowAction
                 icon={<Package className="w-3.5 h-3.5" />}
@@ -1010,7 +1058,7 @@ export function GoodsReceiptPage() {
           onDone={(updated) => {
             replace(updated);
             setRecordTarget(null);
-            toast.success(`${updated.reference} recorded and posted to stock.`);
+            toast.success(`${updated.reference} recorded; stock will post when the destination store acknowledges its GRN.`);
           }}
         />
       )}
@@ -1037,6 +1085,12 @@ export function GoodsReceiptPage() {
             toast.success("Supplier notified.");
           }}
         />
+      )}
+
+      {sendGrnTarget && (
+        <SendGrnModal grn={sendGrnTarget} onClose={() => setSendGrnTarget(null)} onDone={(updated) => {
+          replace(updated); setSendGrnTarget(null); toast.success("GRN delivery prepared for the supplier.");
+        }} />
       )}
 
       {documentTarget && (
