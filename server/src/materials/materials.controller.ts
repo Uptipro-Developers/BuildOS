@@ -111,6 +111,10 @@ export class MaterialsController {
     createTransfer(@Body() body: any) { return this.svc.createTransfer(body); }
     @Patch('stock-transfers/:id')
     updateTransfer(@Param('id') id: string, @Body() body: any) { return this.svc.updateTransfer(id, body); }
+    @Get('store-grns')
+    getStoreGrns(@Query('storeId') storeId?: string, @Req() req?: any) { return this.svc.findStoreGrns(this.userId(req), storeId); }
+    @Post('store-grns/:id/acknowledge')
+    acknowledgeStoreGrn(@Param('id') id: string, @Body() body: any, @Req() req?: any) { return this.svc.acknowledgeStoreGrn(id, body, this.actor(req)); }
 
     // ── Material Requests ──
     @Get('material-requests')

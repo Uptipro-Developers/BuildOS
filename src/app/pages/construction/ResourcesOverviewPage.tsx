@@ -23,14 +23,13 @@ import {
   Save,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import {
-  projects as mockProjects,
   fmtCurrency,
   hrEmployees as mockHrEmployees,
   stubMaterials as mockStubMaterials,
   stubEquipment as mockStubEquipment,
 } from "./mockData";
-import { fetchConstructionProjects } from "../../api/projects";
 import { fetchEmployees } from "../../api/employees";
 import { listMaterialResources } from "../../api/material-resources";
 import { listEquipmentResources } from "../../api/equipment-resources";
@@ -51,7 +50,6 @@ const STATUS_STYLES: Record<string, { bg: string; text: string }> = {
 
 type SortField =
   | "name"
-  | "project"
   | "trade"
   | "contractType"
   | "status"
@@ -80,20 +78,6 @@ export function ResourcesOverviewPage() {
     updateVendor,
     removeVendor,
   } = useResources();
-
-  const [projects, setProjects] = useState(mockProjects);
-
-  useEffect(() => {
-    fetchConstructionProjects()
-      .then((data) => {
-        setProjects(data as typeof mockProjects);
-      })
-      .catch(() => {
-        // The API is authoritative; a failure must not leave sample
-        // records on screen looking like real ones.
-        setProjects([]);
-      });
-  }, []);
 
   const [hrEmployees, setHrEmployees] = useState(mockHrEmployees);
   const [stubMaterials, setStubMaterials] = useState(mockStubMaterials);
@@ -157,7 +141,10 @@ export function ResourcesOverviewPage() {
     unskilledCount: 0,
     mandaysEstimate: 0,
     status: "Awarded" as Vendor["status"],
-    projectId: "",
+    contactPerson: "",
+    email: "",
+    phone: "",
+    address: "",
   });
 
   function toggleSort(field: SortField) {
@@ -178,13 +165,8 @@ export function ResourcesOverviewPage() {
     if (sortField) {
       list = [...list].sort((a, b) => {
         let va: string | number, vb: string | number;
-        if (sortField === "project") {
-          va = projects.find((p) => p.id === a.projectId)?.name ?? a.projectId;
-          vb = projects.find((p) => p.id === b.projectId)?.name ?? b.projectId;
-        } else {
-          va = a[sortField];
-          vb = b[sortField];
-        }
+        va = a[sortField];
+        vb = b[sortField];
         if (typeof va === "number" && typeof vb === "number") {
           return sortDir === "asc" ? va - vb : vb - va;
         }
@@ -194,7 +176,7 @@ export function ResourcesOverviewPage() {
       });
     }
     return list;
-  }, [vendors, search, sortField, sortDir, projects]);
+  }, [vendors, search, sortField, sortDir]);
 
   const filteredContractors = contractors.filter(
     (c) =>
@@ -229,10 +211,10 @@ export function ResourcesOverviewPage() {
   const activeVendors = vendors.filter((v) => v.status === "Active");
 
   const stats = [
-    { icon: Truck, label: "Total Vendors", value: vendors.length },
+    { icon: Truck, label: "Total Contractors", value: vendors.length },
     {
       icon: Award,
-      label: "Active Vendors",
+      label: "Active Contractors",
       value: activeVendors.length,
       color: "#27AE60",
     },
@@ -308,7 +290,10 @@ export function ResourcesOverviewPage() {
       unskilledCount: 0,
       mandaysEstimate: 0,
       status: "Awarded",
-      projectId: "",
+      contactPerson: "",
+      email: "",
+      phone: "",
+      address: "",
     });
     setShowVendorModal(true);
   }
@@ -327,14 +312,28 @@ export function ResourcesOverviewPage() {
       unskilledCount: v.unskilledCount,
       mandaysEstimate: v.mandaysEstimate,
       status: v.status,
-      projectId: v.projectId,
+      contactPerson: v.contactPerson || "",
+      email: v.email || "",
+      phone: v.phone || "",
+      address: v.address || "",
     });
     setShowVendorModal(true);
   }
 
   function saveVendor() {
-    if (!vendorForm.name.trim() || !vendorForm.trade || !vendorForm.projectId)
+    if (!vendorForm.name.trim() || !vendorForm.trade) return;
+    if (!vendorForm.contactPerson.trim() || !vendorForm.email.trim() || !vendorForm.phone.trim()) {
+      toast.error("Contact person, email and phone are required.");
       return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vendorForm.email.trim())) {
+      toast.error("Enter a valid contractor email address.");
+      return;
+    }
+    if (vendorForm.phone.replace(/\D/g, "").length < 7) {
+      toast.error("Enter a valid contractor phone number.");
+      return;
+    }
     if (editingVendor) {
       updateVendor(editingVendor.id, vendorForm as any);
     } else {
@@ -453,7 +452,7 @@ export function ResourcesOverviewPage() {
               },
               {
                 key: "vendors" as HumanSubTab,
-                label: "Vendors",
+                label: "Contractors",
                 icon: Building2,
                 color: "orange",
               },
@@ -754,7 +753,6 @@ export function ResourcesOverviewPage() {
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
                   {renderSortControls("name", "Name")}
-                  {renderSortControls("project", "Project")}
                   {renderSortControls("trade", "Trade")}
                   {renderSortControls("contractType", "Contract Type")}
                   {renderSortControls("status", "Status")}
@@ -766,26 +764,21 @@ export function ResourcesOverviewPage() {
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-white text-xs font-medium"
                     style={{ backgroundColor: "#EA580C" }}
                   >
-                    <Plus className="w-3.5 h-3.5" /> Add Vendor
+                    <Plus className="w-3.5 h-3.5" /> Add Contractor
                   </button>
                   <button
                     onClick={() => {
-                      const rows = filteredVendors.map((v) => {
-                        const proj = projects.find((p) => p.id === v.projectId);
-                        return [
-                          v.name,
-                          proj?.name ?? v.projectId,
-                          v.trade,
-                          v.contractType,
-                          v.status,
-                          fmtCurrency(v.contractSum),
-                        ];
-                      });
+                      const rows = filteredVendors.map((v) => [
+                        v.name,
+                        v.trade,
+                        v.contractType,
+                        v.status,
+                        fmtCurrency(v.contractSum),
+                      ]);
                       exportCSV(
-                        "vendors",
+                        "contractors",
                         [
                           "Name",
-                          "Project",
                           "Trade",
                           "Contract Type",
                           "Status",
@@ -811,7 +804,6 @@ export function ResourcesOverviewPage() {
                     >
                       {[
                         { key: "name", label: "Resource" },
-                        { key: "project", label: "Project" },
                         { key: "trade", label: "Trade" },
                         { key: "contractType", label: "Contract Type" },
                         { key: "status", label: "Status" },
@@ -834,9 +826,6 @@ export function ResourcesOverviewPage() {
                   </thead>
                   <tbody>
                     {filteredVendors.map((v, i) => {
-                      const project = projects.find(
-                        (p) => p.id === v.projectId,
-                      );
                       const st = STATUS_STYLES[v.status] ?? {
                         bg: "#F1F5F9",
                         text: "#475569",
@@ -860,12 +849,6 @@ export function ResourcesOverviewPage() {
                             style={{ color: "#1A202C" }}
                           >
                             {v.name}
-                          </td>
-                          <td
-                            className="px-4 py-3"
-                            style={{ color: "#718096" }}
-                          >
-                            {project?.name ?? v.projectId}
                           </td>
                           <td
                             className="px-4 py-3"
@@ -926,11 +909,11 @@ export function ResourcesOverviewPage() {
                     {filteredVendors.length === 0 && (
                       <tr>
                         <td
-                          colSpan={7}
+                          colSpan={6}
                           className="text-center py-8 text-sm"
                           style={{ color: "#718096" }}
                         >
-                          No vendors found
+                          No contractors found
                         </td>
                       </tr>
                     )}
@@ -1362,7 +1345,7 @@ export function ResourcesOverviewPage() {
               style={{ borderColor: "#E2E8F0" }}
             >
               <h2 className="text-lg font-bold text-gray-900">
-                {editingVendor ? "Edit" : "Add"} Vendor / Subcontractor
+                {editingVendor ? "Edit" : "Add"} Contractor / Subcontractor
               </h2>
               <button
                 onClick={() => setShowVendorModal(false)}
@@ -1374,7 +1357,7 @@ export function ResourcesOverviewPage() {
             <div className="p-5 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Vendor Name
+                  Contractor Name
                 </label>
                 <input
                   type="text"
@@ -1386,6 +1369,30 @@ export function ResourcesOverviewPage() {
                   style={{ borderColor: "#E2E8F0", backgroundColor: "#F7F8FA" }}
                   placeholder="e.g. Alhaji Masonry Services"
                 />
+              </div>
+              <div className="rounded-lg border p-4 space-y-3" style={{ borderColor: "#E2E8F0", backgroundColor: "#F8FAFC" }}>
+                <div>
+                  <p className="text-sm font-semibold text-gray-800">Primary Contact</p>
+                  <p className="text-xs text-gray-500">Used for project sharing, notices and contractor communication.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Contact Person *</label>
+                    <input value={vendorForm.contactPerson} onChange={(e) => setVendorForm({ ...vendorForm, contactPerson: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white" style={{ borderColor: "#E2E8F0" }} placeholder="Full name" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Phone *</label>
+                    <input type="tel" value={vendorForm.phone} onChange={(e) => setVendorForm({ ...vendorForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white" style={{ borderColor: "#E2E8F0" }} placeholder="e.g. +234 800 000 0000" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Email *</label>
+                  <input type="email" value={vendorForm.email} onChange={(e) => setVendorForm({ ...vendorForm, email: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white" style={{ borderColor: "#E2E8F0" }} placeholder="contact@contractor.com" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Address</label>
+                  <textarea value={vendorForm.address} onChange={(e) => setVendorForm({ ...vendorForm, address: e.target.value })} className="w-full px-3 py-2 rounded-lg border text-sm bg-white" style={{ borderColor: "#E2E8F0" }} rows={2} placeholder="Office or correspondence address" />
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -1403,26 +1410,6 @@ export function ResourcesOverviewPage() {
                   {tradeTypes.map((t) => (
                     <option key={t} value={t}>
                       {t}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Project
-                </label>
-                <select
-                  value={vendorForm.projectId}
-                  onChange={(e) =>
-                    setVendorForm({ ...vendorForm, projectId: e.target.value })
-                  }
-                  className="w-full px-3 py-2 rounded-lg border text-sm"
-                  style={{ borderColor: "#E2E8F0", backgroundColor: "#F7F8FA" }}
-                >
-                  <option value="">Select project</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.id})
                     </option>
                   ))}
                 </select>
@@ -1585,13 +1572,15 @@ export function ResourcesOverviewPage() {
                 disabled={
                   !vendorForm.name.trim() ||
                   !vendorForm.trade ||
-                  !vendorForm.projectId
+                  !vendorForm.contactPerson.trim() ||
+                  !vendorForm.email.trim() ||
+                  !vendorForm.phone.trim()
                 }
                 className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm text-white font-medium disabled:opacity-50"
                 style={{ backgroundColor: "#EA580C" }}
               >
                 <Save className="w-3.5 h-3.5" />{" "}
-                {editingVendor ? "Update" : "Add"} Vendor
+                {editingVendor ? "Update" : "Add"} Contractor
               </button>
             </div>
           </div>
@@ -1600,7 +1589,7 @@ export function ResourcesOverviewPage() {
 
       <ConfirmationModal
         isOpen={!!removeTarget}
-        title={`Remove ${removeTarget?.type === "vendor" ? "Vendor" : "Contractor"}?`}
+        title="Remove Contractor?"
         description={`Remove "${removeTarget?.name ?? ""}"? This cannot be undone.`}
         confirmLabel="Remove"
         isDangerous

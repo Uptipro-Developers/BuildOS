@@ -4,7 +4,7 @@ import { CollapsibleSidebar } from "../../components/CollapsibleSidebar";
 import {
   LayoutDashboard, BookOpen, Receipt, TrendingDown, TrendingUp,
   CreditCard, Users2, FileText, CheckSquare, List, BarChart3, Settings2, ListTodo, PenLine, User,
-  GitBranch, CalendarCheck, RefreshCw, ScrollText,
+  GitBranch, CalendarCheck, RefreshCw, ScrollText, Calculator,
 } from "lucide-react";
 import { useApplicationResponsibility } from "../../utils/useApplicationResponsibility";
 
@@ -41,6 +41,7 @@ const sidebarSections = [
     label: "Financial Management",
     items: [
       { label: "Budget Management",  href: "/apps/finance/budget",            icon: <TrendingUp className="w-4 h-4" />, end: true },
+      { label: "Project Estimates", href: "/apps/finance/project-estimates", icon: <Calculator className="w-4 h-4" />, end: true },
       { label: "Payment Management", href: "/apps/finance/payments",          icon: <CreditCard  className="w-4 h-4" />, end: true },
       { label: "PO Payments",        href: "/apps/finance/purchase-invoice", icon: <Receipt     className="w-4 h-4" />, end: true },
     ],

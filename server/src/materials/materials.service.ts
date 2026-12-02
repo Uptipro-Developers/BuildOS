@@ -393,15 +393,16 @@ export class MaterialsService {
             const toStoreId = String(data?.toStoreId ?? '').trim();
             const toStoreName = String(data?.toStoreName ?? '').trim();
             if (!toStoreId || !toStoreName || toStoreId === storeId) throw new BadRequestException('Choose a different destination store');
-            const reference = String(data?.reference ?? '').trim() || `TRF-${Date.now()}-${randomUUID().slice(0, 6)}`;
-            const transfer = await this.prisma.stockTransfer.create({ data: {
-                reference, fromStoreId: storeId, fromStoreName: data.storeName,
-                toStoreId, toStoreName, items: [{ materialName: data.materialName, qty: quantity, unit: data.unit }],
-                status: 'Pending', requestedBy: actor?.name || actor?.email || data.createdBy || 'Unknown user',
-                approvedBy: actor?.name || actor?.email || null, notes: data.notes,
-            }});
-            await this.updateTransfer(transfer.id, { status: 'Completed', completedBy: actor?.name || actor?.email });
-            return this.prisma.stockMovement.findFirstOrThrow({ where: { reference, type: 'transfer_out' }, orderBy: { createdAt: 'desc' } });
+            const transfer = await this.createTransfer({
+                fromStoreId: storeId, fromStoreName: data.storeName, toStoreId, toStoreName,
+                items: [{ materialName: data.materialName, qty: quantity, unit: data.unit }],
+                requestedBy: actor?.name || actor?.email || data.createdBy || 'Unknown user', approvedBy: actor?.name || actor?.email || null, notes: data.notes,
+            });
+            const source = await this.prisma.storeItem.findFirst({ where: { storeId, materialName: data.materialName } });
+            return this.prisma.stockMovement.create({ data: {
+                ...movementInput, reference: transfer.reference, type: 'transfer_initiated', qtyBefore: source?.qty ?? 0,
+                qtyAfter: source?.qty ?? 0, direction: 'decrease', status: 'in_transit', relatedType: 'StockTransfer', relatedId: transfer.id,
+            } });
         }
         if (type === 'adjustment') {
             const item = await this.prisma.storeItem.findFirst({ where: { storeId, materialName: data.materialName } });
@@ -465,9 +466,100 @@ export class MaterialsService {
         return this.prisma.stockTransfer.findUniqueOrThrow({ where: { id } });
     }
 
-    createTransfer(data: any) {
+    async createTransfer(data: any) {
         const ref = `TRF-${Date.now()}`;
-        return this.prisma.stockTransfer.create({ data: { ...data, reference: ref } });
+        if (!data?.fromStoreId || !data?.toStoreId) throw new BadRequestException('Choose both the sending and receiving stores.');
+        if (data.fromStoreId === data.toStoreId) throw new BadRequestException('The sending and receiving stores must be different.');
+        const transfer = await this.prisma.stockTransfer.create({ data: { ...data, reference: ref, status: 'In Transit' } });
+        const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        await this.prisma.storeGrnCopy.createMany({ data: [
+            { reference: `${ref}-SEND`, movementReference: ref, movementType: 'transfer', copyType: 'sending', storeId: transfer.fromStoreId, storeName: transfer.fromStoreName, counterpartName: transfer.toStoreName, items: transfer.items as any, status: 'issued', dueAt },
+            { reference: `${ref}-RECV`, movementReference: ref, movementType: 'transfer', copyType: 'receiving', storeId: transfer.toStoreId, storeName: transfer.toStoreName, counterpartName: transfer.fromStoreName, items: transfer.items as any, status: 'pending', dueAt },
+        ] });
+        await this.notifyStoreRepresentatives(transfer.toStoreId, `${ref}-RECV`, `${transfer.fromStoreName} sent stock to ${transfer.toStoreName}. Complete the receiving GRN.`);
+        return transfer;
+    }
+
+    async findStoreGrns(userId?: string, storeId?: string) {
+        let allowedStoreIds: string[] | null = null;
+        if (userId) {
+            const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+            const isAdmin = /(^|\s)admin(\s|$)/i.test(user?.role ?? '');
+            if (!isAdmin) {
+                const assignments = await this.prisma.applicationAssignment.findMany({
+                    where: { userId, app: 'storefront', scopeType: 'store', status: 'active' }, select: { scopeId: true },
+                });
+                allowedStoreIds = assignments.map((row) => row.scopeId).filter(Boolean) as string[];
+            }
+        }
+        return this.prisma.storeGrnCopy.findMany({
+            where: {
+                ...(storeId ? { storeId } : {}),
+                ...(allowedStoreIds ? { storeId: { in: allowedStoreIds } } : {}),
+            }, orderBy: { createdAt: 'desc' },
+        });
+    }
+
+    async acknowledgeStoreGrn(id: string, data: any, actor?: { userId?: string; name?: string; email?: string }) {
+        const copy = await this.prisma.storeGrnCopy.findUnique({ where: { id } });
+        if (!copy) throw new BadRequestException('Store GRN not found');
+        if (copy.copyType !== 'receiving' && copy.copyType !== 'store') throw new BadRequestException('Only a receiving store copy can be acknowledged.');
+        if (copy.status === 'acknowledged') return copy;
+        const supplied = Array.isArray(data?.items) ? data.items : [];
+        const original = Array.isArray(copy.items) ? copy.items as any[] : [];
+        const items = original.map((item) => {
+            const received = supplied.find((line: any) => String(line.materialName) === String(item.materialName ?? item.material))?.receivedQty;
+            return { ...item, qty: Number.isFinite(Number(received)) ? Number(received) : Number(item.qty ?? item.accepted ?? 0) };
+        });
+        if (items.some((item) => Number(item.qty) < 0)) throw new BadRequestException('Received quantities cannot be negative.');
+        if (copy.movementType === 'transfer') {
+            const transfer = await this.prisma.stockTransfer.findUnique({ where: { reference: copy.movementReference } });
+            if (!transfer) throw new BadRequestException('The linked stock transfer no longer exists.');
+            await this.prisma.stockTransfer.update({ where: { id: transfer.id }, data: { items } });
+            await this.updateTransfer(transfer.id, { status: 'Completed', completedBy: actor?.name || actor?.email });
+        }
+        if (copy.movementType === 'procurement') {
+            const grn = await this.prisma.goodsReceipt.findUnique({ where: { reference: copy.movementReference } });
+            if (!grn || !copy.storeId) throw new BadRequestException('The linked procurement receipt or destination store no longer exists.');
+            await this.prisma.$transaction(async (tx) => {
+                const claimed = await tx.storeGrnCopy.updateMany({ where: { id: copy.id, status: 'pending' }, data: { status: 'posting' } });
+                if (!claimed.count) return;
+                for (const line of items) {
+                    const qty = Number(line.qty ?? line.accepted ?? line.received ?? 0);
+                    if (qty <= 0) continue;
+                    const materialName = String(line.materialName ?? line.material ?? '');
+                    const catalogue = await tx.material.findFirst({ where: { name: materialName } });
+                    let stock = await tx.storeItem.findFirst({ where: { storeId: copy.storeId!, materialName } });
+                    const before = stock?.qty ?? 0;
+                    if (stock) stock = await tx.storeItem.update({ where: { id: stock.id }, data: { qty: before + qty, lastReceived: new Date() } });
+                    else stock = await tx.storeItem.create({ data: {
+                        storeId: copy.storeId!, materialName, category: catalogue?.category ?? 'Uncategorised', unit: String(line.unit ?? catalogue?.unit ?? 'Units'),
+                        qty, openingQty: 0, unitCost: catalogue?.unitCost ?? 0, lastReceived: new Date(),
+                    } });
+                    if (catalogue) await tx.material.update({ where: { id: catalogue.id }, data: { totalQty: catalogue.totalQty + qty, availableQty: catalogue.availableQty + qty } });
+                    await tx.stockMovement.create({ data: {
+                        type: 'incoming', materialName, unit: String(line.unit ?? stock.unit), qty, storeName: copy.storeName, storeId: copy.storeId,
+                        reference: copy.movementReference, createdBy: actor?.name || actor?.email || 'Store representative', qtyBefore: before, qtyAfter: before + qty,
+                        direction: 'increase', status: 'posted', relatedType: 'GoodsReceipt', relatedId: grn.id, notes: `Store GRN ${copy.reference} acknowledged`,
+                    } });
+                }
+                await tx.goodsReceipt.update({ where: { id: grn.id }, data: { stockPostedAt: new Date() } });
+            });
+        }
+        return this.prisma.storeGrnCopy.update({
+            where: { id }, data: { items, status: 'acknowledged', acknowledgedBy: actor?.name || actor?.email || actor?.userId, acknowledgedAt: new Date() },
+        });
+    }
+
+    private async notifyStoreRepresentatives(storeId: string, reference: string, message: string) {
+        const now = new Date();
+        const assignments = await this.prisma.applicationAssignment.findMany({
+            where: { app: 'storefront', scopeType: 'store', scopeId: storeId, status: 'active', validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
+            select: { userId: true },
+        });
+        for (const assignment of assignments) await this.prisma.notification.create({
+            data: { userId: assignment.userId, type: 'store-grn.awaiting-receipt', title: `Receiving GRN ${reference}`, message },
+        });
     }
 
     async updateTransfer(id: string, data: any) {

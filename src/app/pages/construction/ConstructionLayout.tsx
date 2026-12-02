@@ -40,7 +40,6 @@ export function ConstructionLayout() {
         { label: "Daily Reports", href: "/apps/construction/daily-reports", icon: <FileText className="w-4 h-4" />, end: true },
         { label: "Daily Attendance", href: "/apps/construction/attendance", icon: <Clock className="w-4 h-4" />, end: true },
         { label: "BoQ & BoM", href: "/apps/construction/boq-bom", icon: <ClipboardList className="w-4 h-4" />, end: true },
-        { label: "Resources", href: "/apps/construction/resources", icon: <Truck className="w-4 h-4" />, end: true },
         { label: "Issues", href: "/apps/construction/issues", icon: <AlertTriangle className="w-4 h-4" />, end: true },
         { label: "Change Requests", href: "/apps/construction/change-requests", icon: <GitCompare className="w-4 h-4" />, end: true },
         { label: "Delays", href: "/apps/construction/delays", icon: <Clock className="w-4 h-4" />, end: true },
@@ -55,6 +54,7 @@ export function ConstructionLayout() {
     {
       label: "Resources",
       items: [
+        { label: "Resources", href: "/apps/construction/resources", icon: <Truck className="w-4 h-4" />, end: true },
         { label: "Resource Hub", href: "/apps/construction/resource-hub", icon: <Users className="w-4 h-4" />, end: true },
       ],
     },

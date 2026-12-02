@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { ContractorAccessService } from '../contractor-access/contractor-access.service';
 
 const SETUP_FIELDS = [
     'basicInfo',
@@ -27,19 +28,22 @@ function pickSetupData(body: any) {
 
 @Injectable()
 export class ProjectSetupService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private contractorAccess: ContractorAccessService) { }
 
     findOne(projectId: string) {
         return this.prisma.projectSetup.findUnique({ where: { projectId } });
     }
 
-    save(projectId: string, body: any) {
+    async save(projectId: string, body: any) {
         const data = pickSetupData(body);
-        return this.prisma.projectSetup.upsert({
+        const setup = await this.prisma.projectSetup.upsert({
             where: { projectId },
             create: { projectId, ...data },
             update: data,
         });
+        const schedule = (data.schedule ?? (setup.schedule as any)) as any;
+        if (schedule?.tasks) await this.contractorAccess.syncProjectShares(projectId, schedule.tasks);
+        return setup;
     }
 
     async lock(projectId: string, performedBy?: string) {

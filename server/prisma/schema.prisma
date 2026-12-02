@@ -167,25 +167,27 @@ enum ClaimStatus {
 // ─────────────── PROJECTS ───────────────
 
 model Project {
-  id             String        @id @default(cuid())
-  name           String
-  client         String
-  location       String
-  state          String
-  city           String
-  status         ProjectStatus @default(Planning)
-  type           ProjectType
-  budget         Float
-  spent          Float         @default(0)
-  contingency    Float?        @default(0)
-  progress       Int           @default(0)
-  startDate      DateTime
-  endDate        DateTime
-  actualEndDate  DateTime?
-  manager        String
-  teamSize       Int           @default(0)
-  approvalStatus String        @default("pending") // pending, approved, rejected
-  stakeholders   String[]      @default([])
+  id                String        @id @default(cuid())
+  name              String
+  client            String
+  location          String
+  state             String
+  city              String
+  status            ProjectStatus @default(Planning)
+  type              ProjectType
+  budget            Float
+  spent             Float         @default(0)
+  contingency       Float?        @default(0)
+  progress          Int           @default(0)
+  startDate         DateTime
+  endDate           DateTime
+  actualEndDate     DateTime?
+  manager           String
+  teamSize          Int           @default(0)
+  approvalStatus    String        @default("pending") // pending, approved, rejected
+  stakeholders      String[]      @default([])
+  ownerType         String        @default("organization") // organization | contractor
+  ownerContractorId String?
 
   // ─── Construction-module fields ───
   // Full-fidelity storage for the richer construction `Project` shape. All
@@ -212,9 +214,27 @@ model Project {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  expenses Expense[]
-  incomes  Income[]
-  budgets  Budget[]
+  expenses         Expense[]
+  incomes          Income[]
+  budgets          Budget[]
+  contractorShares ProjectContractorShare[]
+}
+
+/// Project visibility granted automatically when a contractor is scheduled on
+/// one or more tasks. `taskIds` is the contractor's task-level visibility
+/// boundary; it is refreshed whenever Schedule Builder assignments change.
+model ProjectContractorShare {
+  id           String   @id @default(cuid())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId    String
+  contractorId String
+  taskIds      String[] @default([])
+  status       String   @default("active")
+  sharedAt     DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([projectId, contractorId])
+  @@index([contractorId, status])
 }
 
 // ─────────────── DEPARTMENTS ───────────────
@@ -539,21 +559,30 @@ model ProjectBoqLevel {
 }
 
 model ProjectBoqItem {
-  id          String          @id @default(cuid())
-  levelId     String
-  level       ProjectBoqLevel @relation(fields: [levelId], references: [id], onDelete: Cascade)
-  kind        String          @default("material")
-  code        String          @default("")
-  description String
-  unit        String
-  quantity    Float
-  unitRate    Float           @default(0)
-  procuredQty Float           @default(0)
-  notes       String          @default("")
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  id           String           @id @default(cuid())
+  levelId      String
+  level        ProjectBoqLevel  @relation(fields: [levelId], references: [id], onDelete: Cascade)
+  kind         String           @default("material")
+  code         String           @default("")
+  description  String
+  unit         String
+  quantity     Float
+  unitRate     Float            @default(0)
+  procuredQty  Float            @default(0)
+  notes        String           @default("")
+  // Unit-rate build-up. A parent (assembly) is the measurable work item;
+  // children are the material, labour, equipment and other inputs required
+  // for one unit of that work item.
+  costType     String           @default("material")
+  wastagePct   Float            @default(0)
+  parentItemId String?
+  parentItem   ProjectBoqItem?  @relation("BoqItemComponents", fields: [parentItemId], references: [id], onDelete: Cascade)
+  components   ProjectBoqItem[] @relation("BoqItemComponents")
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
 
   @@index([levelId])
+  @@index([parentItemId])
 }
 
 model POItem {
@@ -604,12 +633,27 @@ model GoodsReceipt {
   /// Delivery"). Guards each pass so a double-click cannot post it twice.
   stockPostedAt DateTime?
 
-  items GoodsReceiptItem[]
+  items        GoodsReceiptItem[]
+  deliveryLogs GoodsReceiptDeliveryLog[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([purchaseOrderId])
+}
+
+model GoodsReceiptDeliveryLog {
+  id             String       @id @default(cuid())
+  goodsReceipt   GoodsReceipt @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  goodsReceiptId String
+  channel        String
+  recipient      String
+  status         String
+  message        String
+  sentBy         String?
+  sentAt         DateTime     @default(now())
+
+  @@index([goodsReceiptId, sentAt])
 }
 
 model GoodsReceiptItem {
@@ -1016,17 +1060,41 @@ model MaterialCategory {
 }
 
 model Store {
-  id          String      @id @default(cuid())
+  id          String         @id @default(cuid())
   name        String
-  type        String      @default("General")
+  type        String         @default("General")
   projectId   String?
   projectName String?
   manager     String?
   location    String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
   storeItems  StoreItem[]
   materials   Material[]
+  grnCopies   StoreGrnCopy[]
+}
+
+model StoreGrnCopy {
+  id                String    @id @default(cuid())
+  reference         String    @unique
+  movementReference String
+  movementType      String // transfer | procurement
+  copyType          String // sending | receiving | supplier | store
+  store             Store?    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeId           String?
+  storeName         String
+  counterpartName   String?
+  items             Json      @default("[]")
+  status            String    @default("pending")
+  dueAt             DateTime?
+  acknowledgedBy    String?
+  acknowledgedAt    DateTime?
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([storeId, status, createdAt])
+  @@index([movementReference, copyType])
 }
 
 model StoreItem {
@@ -1358,26 +1426,33 @@ model Timeline {
 // ─────────────── HR EXTRAS ───────────────
 
 model AttendanceRecord {
-  id           String   @id @default(cuid())
-  employeeId   String?
-  employeeName String
-  department   String
-  date         DateTime
-  clockIn      String?
-  clockOut     String?
-  hoursWorked  Float    @default(0)
-  status       String   @default("Present")
-  notes        String?
-  projectId    String?
-  projectName  String?
-  source       String   @default("hr")
-  partnerId    String?
-  partnerName  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(cuid())
+  employeeId     String?
+  employeeName   String
+  department     String
+  date           DateTime
+  clockIn        String?
+  clockOut       String?
+  hoursWorked    Float    @default(0)
+  status         String   @default("Present")
+  notes          String?
+  projectId      String?
+  projectName    String?
+  source         String   @default("hr")
+  partnerId      String?
+  partnerName    String?
+  personType     String   @default("employee") // employee | contractor
+  contractorId   String?
+  contractorName String?
+  taskId         String?
+  taskName       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   @@index([projectId, date])
   @@index([partnerId, date])
+  @@index([contractorId, projectId, date])
+  @@index([taskId, date])
 }
 
 model PayrollPeriod {
@@ -1711,6 +1786,12 @@ model Vendor {
   isMainContractor     Boolean?
   subcontractorIds     String[] @default([])
   parentContractorId   String?
+  contactPerson        String?
+  email                String?
+  phone                String?
+  address              String?
+  subscriptionStatus   String   @default("not_configured")
+  moduleAccess         String[] @default([])
   representatives      Json?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt

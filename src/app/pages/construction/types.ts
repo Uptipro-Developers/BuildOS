@@ -117,6 +117,9 @@ export interface Project {
   // Project roles
   projectRoles?: ProjectRole[];
   humanResourceRoles?: HumanResourceRole[];
+  accessType?: "Owned" | "Shared";
+  ownerType?: "organization" | "contractor";
+  ownerContractorId?: string;
 }
 
 export interface Task {
@@ -157,7 +160,14 @@ export interface Task {
   baselinePlannedEnd?: string;
 }
 
-export interface Vendor {
+/**
+ * A company/subcontractor engaged on a construction project.
+ *
+ * `Vendor` remains as a temporary compatibility alias because existing API
+ * records and task assignments still use vendorId. New construction code
+ * should use ProjectContractor; Procurement suppliers are a separate model.
+ */
+export interface ProjectContractor {
   id: string;
   projectId: string;
   name: string;
@@ -181,10 +191,14 @@ export interface Vendor {
   isMainContractor?: boolean;
   subcontractorIds?: string[];
   parentContractorId?: string;
-  representatives?: VendorRepresentative[];
+  contactPerson?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  representatives?: ContractorRepresentative[];
 }
 
-export interface VendorRepresentative {
+export interface ContractorRepresentative {
   id: string;
   vendorId: string;
   fullName: string;
@@ -194,6 +208,11 @@ export interface VendorRepresentative {
   isActive: boolean;
   isReviewer?: boolean;
 }
+
+/** @deprecated Use ProjectContractor. */
+export type Vendor = ProjectContractor;
+/** @deprecated Use ContractorRepresentative. */
+export type VendorRepresentative = ContractorRepresentative;
 
 export interface ProjectRole {
   id: string;

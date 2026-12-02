@@ -14,9 +14,12 @@ const statusStyles: Record<string, { badge: string; label: string }> = {
 };
 
 export function GlobalResourceDetailPage() {
-  const { vendorId } = useParams<{ vendorId: string }>();
+  // The route is `/resources/:resourceId`. Reading `vendorId` here always
+  // produced undefined, so a valid contractor row opened the not-found state.
+  const { resourceId } = useParams<{ resourceId: string }>();
   const navigate = useNavigate();
   const [vendor, setVendor] = useState<Vendor | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const [skilledCount, setSkilledCount] = useState(0);
   const [skilledDays, setSkilledDays] = useState(0);
@@ -34,10 +37,11 @@ export function GlobalResourceDetailPage() {
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
     listVendors()
       .then((vs) => {
         if (!active) return;
-        const v = vs.find((x) => x.id === vendorId) ?? null;
+        const v = vs.find((x) => x.id === resourceId) ?? null;
         setVendor(v);
         if (v) {
           setSkilledCount(v.skilledCount ?? 0);
@@ -49,11 +53,24 @@ export function GlobalResourceDetailPage() {
           setMargin(v.vendorMargin ?? 30);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setVendor(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [vendorId]);
+  }, [resourceId]);
+
+  if (loading) {
+    return (
+      <div style={{ backgroundColor: "#F7F8FA" }} className="min-h-screen p-6 flex items-center justify-center">
+        <p className="text-sm text-gray-500">Loading contractor...</p>
+      </div>
+    );
+  }
 
   if (!vendor) {
     return (
@@ -165,6 +182,22 @@ export function GlobalResourceDetailPage() {
               <div>
                 <p className="text-xs text-gray-500 mb-0.5">Contract Type</p>
                 <p className="text-sm font-medium text-gray-900">{vendor.contractType}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-0.5">Contact Person</p>
+                <p className="text-sm font-medium text-gray-900">{vendor.contactPerson || "—"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-0.5">Email</p>
+                <p className="text-sm font-medium text-gray-900 break-all">{vendor.email || "—"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-0.5">Phone</p>
+                <p className="text-sm font-medium text-gray-900">{vendor.phone || "—"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-0.5">Address</p>
+                <p className="text-sm font-medium text-gray-900">{vendor.address || "—"}</p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 mb-0.5">Block / Section Assignment</p>

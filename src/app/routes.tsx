@@ -67,6 +67,7 @@ const DisbursementsPage = lazyPage(() => import("./pages/construction/Disburseme
 const CommunicationLogPage = lazyPage(() => import("./pages/construction/CommunicationLogPage").then((m) => ({ default: m.CommunicationLogPage })));
 const FundingPage = lazyPage(() => import("./pages/construction/FundingPage").then((m) => ({ default: m.FundingPage })));
 const FinancialsPage = lazyPage(() => import("./pages/construction/FinancialsPage").then((m) => ({ default: m.FinancialsPage })));
+const TrusteeCommunicationPage = lazyPage(() => import("./pages/construction/TrusteeCommunicationPage").then((m) => ({ default: m.TrusteeCommunicationPage })));
 
 // Finance App (pages lazy-loaded)
 import { FinanceLayout } from "./pages/finance/FinanceLayout";
@@ -190,6 +191,7 @@ const ProcessMappingPage = lazyPage(() => import("./pages/finance/ProcessMapping
 const AccrualsPage = lazyPage(() => import("./pages/finance/AccrualsPage").then((m) => ({ default: m.AccrualsPage })));
 const YearEndClosePage = lazyPage(() => import("./pages/finance/YearEndClosePage").then((m) => ({ default: m.YearEndClosePage })));
 const FiscalYearsPage = lazyPage(() => import("./pages/finance/FiscalYearsPage").then((m) => ({ default: m.FiscalYearsPage })));
+const ProjectEstimatesPage = lazyPage(() => import("./pages/finance/ProjectEstimatesPage").then((m) => ({ default: m.ProjectEstimatesPage })));
 
 // HR new pages (lazy-loaded)
 const HRTasksPage = lazyPage(() => import("./pages/hr/HRTasksPage").then((m) => ({ default: m.HRTasksPage })));
@@ -312,9 +314,11 @@ export const router = createBrowserRouter([
                   { path: "quality", Component: QualityPage },
                   { path: "hse", Component: HSEPage },
                   { path: "documents", Component: DocumentsPage },
+                  { path: "estimate", lazy: () => import("./pages/construction/BoqBomPage").then((m) => ({ Component: m.BoqBomPage })) },
                   { path: "financials", Component: FinancialsPage },
                   { path: "stakeholders", Component: StakeholdersPage },
                   { path: "progress", Component: ProgressEarnedValuePage },
+                  { path: "trustee-communication", Component: TrusteeCommunicationPage },
                   { path: "setup", Component: ProjectSetupRoute },
                 ],
               },
@@ -332,6 +336,7 @@ export const router = createBrowserRouter([
               { path: "expenses", Component: ExpenseManagementPage },
               { path: "income", Component: IncomeManagementPage },
               { path: "budget", Component: BudgetManagementPage },
+              { path: "project-estimates", Component: ProjectEstimatesPage },
               { path: "payments", Component: PaymentManagementPage },
               { path: "payroll", Component: PayrollOverviewPage },
               { path: "claims", Component: ClaimsManagementPage },

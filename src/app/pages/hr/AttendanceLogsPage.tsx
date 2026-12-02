@@ -29,6 +29,9 @@ interface LogEntry {
   status: AttStatus;
   hrs: number;
   note: string;
+  personType: "employee" | "contractor";
+  projectName: string;
+  taskName: string;
 }
 
 const statusConfig: Record<
@@ -82,7 +85,7 @@ export function AttendanceLogsPage() {
         setLogs(
           data.map((r) => ({
             id: r.id,
-            empId: r.employeeId,
+            empId: r.employeeId ?? r.contractorId ?? "",
             empName: r.employeeName,
             department: r.department ?? "",
             role: "",
@@ -93,6 +96,9 @@ export function AttendanceLogsPage() {
             status: (r.status as AttStatus) ?? "present",
             hrs: r.hoursWorked ?? 0,
             note: r.notes ?? "",
+            personType: r.personType ?? (r.contractorId ? "contractor" : "employee"),
+            projectName: r.projectName ?? "",
+            taskName: r.taskName ?? "",
           })),
         ),
       )
@@ -125,12 +131,13 @@ export function AttendanceLogsPage() {
     const matchS =
       l.empName.toLowerCase().includes(search.toLowerCase()) ||
       l.empId.toLowerCase().includes(search.toLowerCase());
+    const matchContext = l.projectName.toLowerCase().includes(search.toLowerCase()) || l.taskName.toLowerCase().includes(search.toLowerCase());
     const matchD =
       deptFilter === "All Departments" || l.department === deptFilter;
     const matchE = empFilter === "All Employees" || l.empName === empFilter;
     const matchDt = !dateFilter || dayKey(l.date) === dateFilter;
     const matchSt = statusFilter === "All Status" || l.status === statusFilter;
-    return matchS && matchD && matchE && matchDt && matchSt;
+    return (matchS || matchContext) && matchD && matchE && matchDt && matchSt;
   });
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
@@ -150,6 +157,9 @@ export function AttendanceLogsPage() {
       l.empId,
       l.empName,
       l.department,
+      l.personType,
+      l.projectName,
+      l.taskName,
       l.checkIn === "—" ? "" : l.checkIn,
       l.checkOut === "—" ? "" : l.checkOut,
       l.hrs,
@@ -163,6 +173,9 @@ export function AttendanceLogsPage() {
         "Employee ID",
         "Employee",
         "Department",
+        "Person Type",
+        "Project",
+        "Task",
         "Check In",
         "Check Out",
         "Hours Worked",
@@ -182,7 +195,7 @@ export function AttendanceLogsPage() {
             Attendance Logs
           </h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            Historical attendance records for all employees
+            Historical attendance records for employees and project contractors
           </p>
         </div>
         <button
@@ -324,6 +337,7 @@ export function AttendanceLogsPage() {
               <th className="px-4 py-3 text-xs font-medium text-gray-500">
                 Department
               </th>
+              <th className="px-4 py-3 text-xs font-medium text-gray-500">Project / Task</th>
               <th className="px-4 py-3 text-xs font-medium text-gray-500">
                 Check In
               </th>
@@ -357,12 +371,13 @@ export function AttendanceLogsPage() {
                   <td className="px-4 py-3">
                     <p className="font-medium text-gray-900">{log.empName}</p>
                     <p className="text-xs text-gray-400 font-mono">
-                      {log.empId}
+                      {log.personType === "contractor" ? "Contractor" : log.empId}
                     </p>
                   </td>
                   <td className="px-4 py-3 text-xs text-gray-500">
                     {log.department}
                   </td>
+                  <td className="px-4 py-3 text-xs"><p className="font-medium text-gray-700">{log.projectName || "—"}</p><p className="text-gray-400">{log.taskName || "—"}</p></td>
                   <td className="px-4 py-3 text-gray-600">{log.checkIn}</td>
                   <td className="px-4 py-3 text-gray-600">{log.checkOut}</td>
                   <td className="px-4 py-3 text-gray-600">

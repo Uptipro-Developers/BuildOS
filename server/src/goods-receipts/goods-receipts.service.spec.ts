@@ -2,11 +2,11 @@ import { BadRequestException } from '@nestjs/common';
 import { GoodsReceiptsService } from './goods-receipts.service';
 
 /**
- * Recording a delivery and what it posts to stock.
+ * Recording a delivery and handing it to the destination store.
  *
  * Procurement Material Request approval is the final authorisation. Recording
- * a GRN therefore folds the accepted quantities into the cumulative totals and
- * posts stock in the same operation.
+ * a GRN folds the accepted quantities into the cumulative totals and creates a
+ * store handoff. Stock is posted only after the store acknowledges receipt.
  */
 
 interface Fixtures {
@@ -222,11 +222,11 @@ const draft = {
 };
 
 describe('updating a record', () => {
-    it('records and posts accepted stock without another approval', async () => {
+    it('records accepted stock and waits for store acknowledgement before posting', async () => {
         const { service, prisma, writes } = makeService();
         const result = await service.updateRecord('grn-1', draft);
 
-        expect(writes.stockMovement).toHaveLength(1);
+        expect(writes.stockMovement).toHaveLength(0);
         expect(prisma.goodsReceipt.update).toHaveBeenCalledWith(
             expect.objectContaining({ data: expect.objectContaining({ status: 'pending_approval' }) }),
         );
@@ -350,18 +350,17 @@ describe('accepting a record', () => {
         await expect(service.accept('grn-1')).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('refuses to post a line whose material is not already in the catalogue, rather than inventing a new one', async () => {
+    it('does not invent a catalogue material while preparing the store handoff', async () => {
         const { service, writes } = makeService({ grn: pendingGrn(), material: null });
-        await expect(service.accept('grn-1')).rejects.toBeInstanceOf(BadRequestException);
+        await expect(service.accept('grn-1')).resolves.toMatchObject({ status: 'fully_received' });
         expect(writes.materialCreate).toHaveLength(0);
     });
 
-    it('posts the newly accepted quantity to stock and folds it into the cumulative totals', async () => {
+    it('folds accepted quantity into cumulative totals without posting before store acknowledgement', async () => {
         const { service, writes } = makeService({ grn: pendingGrn() });
         await service.accept('grn-1');
 
-        expect(writes.stockMovement).toHaveLength(1);
-        expect(writes.stockMovement[0]).toMatchObject({ qty: 500, storeId: 'store-1' });
+        expect(writes.stockMovement).toHaveLength(0);
         expect(writes.goodsReceiptItem[0]).toMatchObject({
             received: 500,
             accepted: 500,
@@ -409,13 +408,13 @@ describe('accepting a record', () => {
         expect(result.status).toBe('under_supply');
     });
 
-    it('does not add rejected goods to stock', async () => {
+    it('does not post accepted or rejected goods before store acknowledgement', async () => {
         const { service, writes } = makeService({
             grn: pendingGrn({ item: { pendingReceived: 500, pendingAccepted: 460, pendingRejected: 40, pendingReason: 'Torn bags' } }),
         });
         await service.accept('grn-1');
 
-        expect(writes.stockMovement[0].qty).toBe(460);
+        expect(writes.stockMovement).toHaveLength(0);
     });
 
     it('adds a second accepted pass onto the first, not over it', async () => {
@@ -434,7 +433,7 @@ describe('accepting a record', () => {
         });
         const result = await service.accept('grn-1');
 
-        expect(writes.stockMovement[0].qty).toBe(200);
+        expect(writes.stockMovement).toHaveLength(0);
         expect(writes.goodsReceiptItem[0]).toMatchObject({ received: 500, accepted: 500 });
         expect(result.status).toBe('fully_received');
     });
