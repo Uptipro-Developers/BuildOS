@@ -403,6 +403,44 @@ export function ProjectSetupPage() {
     ],
     [projectStaff, projectContractors],
   );
+
+  const assignmentSelectionsFor = (
+    taskId: string,
+    resourceType: "human" | "material" | "equipment",
+  ) =>
+    resourceAssignments
+      .filter(
+        (assignment) =>
+          assignment.taskId === taskId &&
+          assignment.resourceType === resourceType,
+      )
+      .map((assignment) => {
+        const resourceId =
+          resourceType === "human"
+            ? assignment.humanResourceId
+            : resourceType === "material"
+              ? assignment.materialResourceId
+              : assignment.equipmentResourceId;
+        if (!resourceId) return "";
+        if (resourceType !== "human") return resourceId;
+        return (
+          humanAssignmentChoices.find(
+            (choice) => choice.resourceId === resourceId,
+          )?.key || resourceId
+        );
+      })
+      .filter(Boolean);
+
+  const openAssignmentModal = (taskId: string) => {
+    setAssignForm({
+      resourceType: "human",
+      resourceId: "",
+      plannedQty: 0,
+      plannedCost: 0,
+    });
+    setSelectedResourceIds(assignmentSelectionsFor(taskId, "human"));
+    setAssignModalTaskId(taskId);
+  };
   const [selectedContractorIds, setSelectedContractorIds] = useState<string[]>(
     [],
   );
@@ -1370,6 +1408,38 @@ export function ProjectSetupPage() {
   const removeStaff = (id: string) =>
     setProjectStaff((prev) => prev.filter((s) => s.id !== id));
 
+  /**
+   * Assignment actions must persist immediately. Previously they only changed
+   * component state and relied on the wizard's Next button to save the setup,
+   * so reloading directly after "Assign to Project" lost the assignment.
+   */
+  const persistHumanResources = async (
+    staff: HumanResource[],
+    contractors: HumanResource[],
+    vendors: Vendor[] = projectVendors,
+  ) => {
+    if (!projectId) return false;
+    try {
+      await saveProjectSetup(projectId, {
+        ...buildSetupPayload(),
+        humanResources: {
+          staff,
+          contractors,
+          vendors,
+          humanResourceRoles,
+        },
+      });
+      return true;
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not save the project assignment.",
+      );
+      return false;
+    }
+  };
+
   const addContractor = async () => {
     if (selectedContractorIds.length === 0) return;
     const existingNames = new Set(projectContractors.map((c) => c.name));
@@ -1400,8 +1470,18 @@ export function ProjectSetupPage() {
           };
         }),
     );
-    setProjectContractors((prev) => [...prev, ...newC]);
+    const nextContractors = [...projectContractors, ...newC];
+    if (newC.length === 0) {
+      setSelectedContractorIds([]);
+      return;
+    }
+    const saved = await persistHumanResources(projectStaff, nextContractors);
+    if (!saved) return;
+    setProjectContractors(nextContractors);
     setSelectedContractorIds([]);
+    toast.success(
+      `${newC.length} contractor${newC.length === 1 ? "" : "s"} assigned to the project.`,
+    );
   };
   const removeContractor = (id: string) =>
     setProjectContractors((prev) => prev.filter((c) => c.id !== id));
@@ -2191,7 +2271,7 @@ export function ProjectSetupPage() {
             </span>
             <div className="w-[140px] flex-shrink-0 flex justify-center">
               <button
-                onClick={() => setAssignModalTaskId(task.id)}
+                onClick={() => openAssignmentModal(task.id)}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors opacity-70 hover:opacity-100"
                 style={{
                   color: isLevel1 ? "#E8973A" : "#E8973A",
@@ -2934,16 +3014,23 @@ export function ProjectSetupPage() {
                         (rt) => (
                           <button
                             key={rt}
-                            onClick={() =>
-                              {
+                            onClick={() => {
                                 setAssignForm({
                                   ...assignForm,
                                   resourceType: rt,
                                   resourceId: "",
                                 });
-                                setSelectedResourceIds([]);
-                              }
-                            }
+                                if (assignModalTaskId) {
+                                  setSelectedResourceIds(
+                                    assignmentSelectionsFor(
+                                      assignModalTaskId,
+                                      rt,
+                                    ),
+                                  );
+                                } else {
+                                  setSelectedResourceIds([]);
+                                }
+                              }}
                             className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${assignForm.resourceType === rt
                               ? rt === "human"
                                 ? "bg-blue-50 border-blue-400 text-blue-700"
@@ -3137,10 +3224,10 @@ export function ProjectSetupPage() {
                     );
                   })()}
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       if (
-                        selectedResourceIds.length === 0 ||
-                        !assignModalTaskId
+                        !assignModalTaskId ||
+                        !projectId
                       )
                         return;
                       const now = Date.now();
@@ -3170,23 +3257,53 @@ export function ProjectSetupPage() {
                           plannedCost: assignForm.plannedCost,
                           });
                         });
-                      setResourceAssignments((prev) => [
-                        ...prev,
+                      const nextAssignments = [
+                        ...resourceAssignments.filter(
+                          (assignment) =>
+                            assignment.taskId !== assignModalTaskId ||
+                            assignment.resourceType !== assignForm.resourceType,
+                        ),
                         ...newAssignments,
-                      ]);
-                      setSelectedResourceIds([]);
+                      ];
+                      try {
+                        await saveProjectSetup(projectId, {
+                          ...buildSetupPayload(),
+                          schedule: {
+                            tasks: projectTasks,
+                            resourceAssignments: nextAssignments,
+                          },
+                        });
+                      } catch (err) {
+                        toast.error(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not save the task assignments.",
+                        );
+                        return;
+                      }
+                      setResourceAssignments(nextAssignments);
                       setAssignForm({
                         resourceType: "human",
                         resourceId: "",
                         plannedQty: 0,
                         plannedCost: 0,
                       });
+                      setAssignModalTaskId(null);
+                      toast.success("Task assignments saved.");
                     }}
-                    disabled={selectedResourceIds.length === 0}
+                    disabled={
+                      !assignModalTaskId ||
+                      (selectedResourceIds.length === 0 &&
+                        !resourceAssignments.some(
+                          (assignment) =>
+                            assignment.taskId === assignModalTaskId &&
+                            assignment.resourceType === assignForm.resourceType,
+                        ))
+                    }
                     className="w-full px-4 py-2 rounded-lg text-sm text-white font-medium disabled:opacity-40"
                     style={{ backgroundColor: "#E8973A" }}
                   >
-                    Add to Task
+                    Save Assignments
                   </button>
                 </div>
               </div>

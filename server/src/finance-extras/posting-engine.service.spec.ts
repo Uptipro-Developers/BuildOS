@@ -67,6 +67,14 @@ function makeEngine(seedAccounts = ACCOUNTS) {
                 if (!entry) throw new Error('not found');
                 return Promise.resolve(entry);
             }),
+            findFirst: jest.fn(({ where }: any) =>
+                Promise.resolve(entries.find((e) => e.id === where.id) ?? null),
+            ),
+            findFirstOrThrow: jest.fn(({ where }: any) => {
+                const entry = entries.find((e) => e.id === where.id);
+                if (!entry) throw new Error('not found');
+                return Promise.resolve(entry);
+            }),
             findMany: jest.fn(({ where }: any = {}) =>
                 Promise.resolve(
                     entries.filter((e) => !where?.status || e.status === where.status),
@@ -86,7 +94,15 @@ function makeEngine(seedAccounts = ACCOUNTS) {
         allocate: jest.fn(() => Promise.resolve({ reference: `JE-${String(++seq).padStart(3, '0')}` })),
     };
 
-    return { engine: new PostingEngineService(prisma, numbering), accounts, entries };
+    return {
+        engine: new PostingEngineService(
+            prisma,
+            numbering,
+            { currentCompanyId: () => 'company_default', settingsKey: (key: string) => `${key}:company_default` } as any,
+        ),
+        accounts,
+        entries,
+    };
 }
 
 const balanceOf = (accounts: any[], code: string) =>

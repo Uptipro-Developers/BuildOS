@@ -1,29 +1,37 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class ConstructionSettingsService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     findAll(_projectId?: string) {
         return this.prisma.constructionSetting.findMany({
+            where: { companyId: this.companyId() },
             orderBy: { createdAt: 'asc' },
         });
     }
 
     findOne(id: string) {
-        return this.prisma.constructionSetting.findUniqueOrThrow({ where: { id } });
+        return this.prisma.constructionSetting.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
 
     create(data: any) {
-        return this.prisma.constructionSetting.create({ data });
+        const { companyId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.constructionSetting.create({ data: { ...safeData, companyId: this.companyId() } });
     }
 
-    update(id: string, data: any) {
-        return this.prisma.constructionSetting.update({ where: { id }, data });
+    async update(id: string, data: any) {
+        await this.findOne(id);
+        const { companyId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.constructionSetting.update({ where: { id }, data: safeData });
     }
 
-    remove(id: string) {
+    async remove(id: string) {
+        await this.findOne(id);
         return this.prisma.constructionSetting.delete({ where: { id } });
     }
 
@@ -33,6 +41,7 @@ export class ConstructionSettingsService {
 
     findProjectSectors() {
         return this.prisma.projectSector.findMany({
+            where: { companyId: this.companyId() },
             orderBy: { name: 'asc' },
             include: { categories: { orderBy: { name: 'asc' } } },
         });
@@ -43,18 +52,18 @@ export class ConstructionSettingsService {
         if (!name) throw new BadRequestException('Sector name is required');
 
         const existing = await this.prisma.projectSector.findFirst({
-            where: { name: { equals: name, mode: 'insensitive' } },
+            where: { companyId: this.companyId(), name: { equals: name, mode: 'insensitive' } },
         });
         if (existing) throw new BadRequestException(`"${name}" already exists`);
 
         return this.prisma.projectSector.create({
-            data: { name },
+            data: { name, companyId: this.companyId() },
             include: { categories: true },
         });
     }
 
     async removeProjectSector(id: string) {
-        const sector = await this.prisma.projectSector.findUnique({ where: { id } });
+        const sector = await this.prisma.projectSector.findFirst({ where: { id, companyId: this.companyId() } });
         if (!sector) throw new NotFoundException('Sector not found');
         return this.prisma.projectSector.delete({ where: { id } });
     }
@@ -65,7 +74,7 @@ export class ConstructionSettingsService {
         const name = String(data?.name ?? '').trim();
         if (!name) throw new BadRequestException('Category name is required');
 
-        const sector = await this.prisma.projectSector.findUnique({ where: { id: sectorId } });
+        const sector = await this.prisma.projectSector.findFirst({ where: { id: sectorId, companyId: this.companyId() } });
         if (!sector) throw new NotFoundException('Sector not found');
 
         const existing = await this.prisma.projectCategory.findFirst({
@@ -77,7 +86,7 @@ export class ConstructionSettingsService {
     }
 
     async removeProjectCategory(id: string) {
-        const category = await this.prisma.projectCategory.findUnique({ where: { id } });
+        const category = await this.prisma.projectCategory.findFirst({ where: { id, sector: { companyId: this.companyId() } } });
         if (!category) throw new NotFoundException('Category not found');
         return this.prisma.projectCategory.delete({ where: { id } });
     }
@@ -91,7 +100,7 @@ export class ConstructionSettingsService {
      * whole category.
      */
     async updateProjectCategory(id: string, data: any) {
-        const category = await this.prisma.projectCategory.findUnique({ where: { id } });
+        const category = await this.prisma.projectCategory.findFirst({ where: { id, sector: { companyId: this.companyId() } } });
         if (!category) throw new NotFoundException('Category not found');
 
         const patch: any = {};

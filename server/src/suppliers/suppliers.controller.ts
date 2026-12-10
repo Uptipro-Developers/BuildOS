@@ -1,15 +1,16 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Req } from '@nestjs/common';
 import { ServiceAuth } from '../auth/decorators';
 import { SuppliersService } from './suppliers.service';
 import { RequiresProcess } from '../permissions/require-permission.decorator';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Controller('suppliers')
 export class SuppliersController {
-    constructor(private readonly suppliersService: SuppliersService) { }
+    constructor(private readonly suppliersService: SuppliersService, private readonly tenancy: TenancyService) { }
 
     @Get()
-    findAll() {
-        return this.suppliersService.findAll();
+    async findAll(@Req() req: any) {
+        return this.suppliersService.findAll(await this.tenancy.companyId(req));
     }
 
     // Service-accessible: the SabiQuot supplier portal pushes a profile here on
@@ -22,23 +23,23 @@ export class SuppliersController {
     }
 
     @Get(':id')
-    findOne(@Param('id') id: string) {
-        return this.suppliersService.findOne(id);
+    async findOne(@Param('id') id: string, @Req() req: any) {
+        return this.suppliersService.findOne(id, await this.tenancy.companyId(req));
     }
 
     @Post()
-    create(@Body() body: any) {
-        return this.suppliersService.create(body);
+    async create(@Body() body: any, @Req() req: any) {
+        return this.suppliersService.create(body, await this.tenancy.companyId(req));
     }
 
     @Patch(':id')
-    update(@Param('id') id: string, @Body() body: any) {
-        return this.suppliersService.update(id, body);
+    async update(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+        return this.suppliersService.update(id, body, await this.tenancy.companyId(req));
     }
 
     @Delete(':id')
     @RequiresProcess('p_suppliers', 'delete')
-    remove(@Param('id') id: string) {
-        return this.suppliersService.remove(id);
+    async remove(@Param('id') id: string, @Req() req: any) {
+        return this.suppliersService.remove(id, await this.tenancy.companyId(req));
     }
 }

@@ -1,26 +1,28 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class SuppliersService {
     constructor(private prisma: PrismaService) { }
 
-    findAll() {
+    findAll(companyId: string) {
         return this.prisma.supplier.findMany({
+            where: { companyId },
             include: { materials: true },
             orderBy: { name: 'asc' },
         });
     }
 
-    findOne(id: string) {
-        return this.prisma.supplier.findUniqueOrThrow({
-            where: { id },
+    findOne(id: string, companyId: string) {
+        return this.prisma.supplier.findFirstOrThrow({
+            where: { id, companyId },
             include: { materials: true },
         });
     }
 
-    create(data: any) {
-        return this.prisma.supplier.create({ data });
+    create(data: any, companyId: string) {
+        const { companyId: _ignored, ...input } = data ?? {};
+        return this.prisma.supplier.create({ data: { ...input, companyId } });
     }
 
     /**
@@ -30,6 +32,7 @@ export class SuppliersService {
      * instead of creating a duplicate.
      */
     async syncFromPortal(data: {
+        companyId: string;
         sabiquotProfileId: string;
         /** SabiQuote's business/company name. Never the account holder's name. */
         companyName?: string;
@@ -46,8 +49,11 @@ export class SuppliersService {
         supplierId?: string;
     }) {
         const {
-            sabiquotProfileId, companyName, email, phone, contactPerson, city, categories, supplierId,
+            companyId, sabiquotProfileId, companyName, email, phone, contactPerson, city, categories, supplierId,
         } = data;
+        if (!companyId) throw new BadRequestException('companyId is required');
+        const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { id: true } });
+        if (!company) throw new BadRequestException('Company not found');
         if (!sabiquotProfileId) throw new Error('sabiquotProfileId is required');
         const portalCompanyName = String(companyName ?? '').trim();
 
@@ -59,7 +65,7 @@ export class SuppliersService {
         };
 
         // Already linked — nothing to reconcile.
-        const linked = await this.prisma.supplier.findUnique({ where: { sabiquotProfileId } });
+        const linked = await this.prisma.supplier.findFirst({ where: { sabiquotProfileId, companyId } });
         if (linked) {
             return this.prisma.supplier.update({
                 where: { id: linked.id },
@@ -79,6 +85,7 @@ export class SuppliersService {
             supplierId,
             email,
             sabiquotProfileId,
+            companyId,
         });
         if (claimed) {
             return this.prisma.supplier.update({
@@ -101,6 +108,7 @@ export class SuppliersService {
             where: { sabiquotProfileId },
             create: {
                 sabiquotProfileId,
+                companyId,
                 source: 'sabiquot',
                 name: portalCompanyName,
                 email: email ?? '',
@@ -132,10 +140,11 @@ export class SuppliersService {
         supplierId?: string;
         email?: string;
         sabiquotProfileId: string;
+        companyId: string;
     }) {
         const id = String(input.supplierId ?? '').trim();
         if (id) {
-            const byId = await this.prisma.supplier.findUnique({ where: { id } });
+            const byId = await this.prisma.supplier.findFirst({ where: { id, companyId: input.companyId } });
             if (!byId) {
                 throw new BadRequestException(
                     `No supplier with id "${id}" exists in Procurement. Check the vendor ID or leave it blank to be added as a new supplier.`,
@@ -154,7 +163,7 @@ export class SuppliersService {
         const email = String(input.email ?? '').trim().toLowerCase();
         if (!email) return null;
         const matches = await this.prisma.supplier.findMany({
-            where: { email: { equals: email, mode: 'insensitive' } },
+            where: { companyId: input.companyId, email: { equals: email, mode: 'insensitive' } },
         });
         const unlinked = matches.filter((s) => !s.sabiquotProfileId);
         // Ambiguous: two suppliers share the address, so no automatic choice is
@@ -162,11 +171,16 @@ export class SuppliersService {
         return unlinked.length === 1 ? unlinked[0] : null;
     }
 
-    update(id: string, data: any) {
-        return this.prisma.supplier.update({ where: { id }, data });
+    async update(id: string, data: any, companyId: string) {
+        const supplier = await this.prisma.supplier.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!supplier) throw new NotFoundException('Supplier not found');
+        const { companyId: _ignored, ...input } = data ?? {};
+        return this.prisma.supplier.update({ where: { id }, data: input });
     }
 
-    remove(id: string) {
+    async remove(id: string, companyId: string) {
+        const supplier = await this.prisma.supplier.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!supplier) throw new NotFoundException('Supplier not found');
         return this.prisma.supplier.delete({ where: { id } });
     }
 }

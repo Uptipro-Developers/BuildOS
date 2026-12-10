@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { POStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 export interface ReportDefinition {
   id: string;
@@ -14,7 +15,14 @@ export interface ReportDefinition {
 
 @Injectable()
 export class ReportBuilderService {
-  constructor(private prisma: PrismaService) { }
+  constructor(
+    private prisma: PrismaService,
+    private tenancy: TenancyService,
+  ) { }
+
+  private companyId() {
+    return this.tenancy.currentCompanyId() || 'company_default';
+  }
 
   /**a
    * Create report definition
@@ -45,12 +53,14 @@ export class ReportBuilderService {
     const [expenses, income, payments, budgets] = await Promise.all([
       this.prisma.expense.findMany({
         where: {
+          companyId: this.companyId(),
           date: { gte: startDate, lte: endDate },
           status: 'Approved',
         },
       }),
       this.prisma.income.findMany({
         where: {
+          companyId: this.companyId(),
           date: { gte: startDate, lte: endDate },
           status: 'Confirmed',
         },
@@ -63,6 +73,7 @@ export class ReportBuilderService {
       }),
       this.prisma.budget.findMany({
         where: {
+          companyId: this.companyId(),
           period: { contains: startDate.getFullYear().toString() },
         },
       }),
@@ -101,15 +112,17 @@ export class ReportBuilderService {
    * Generate HR summary report
    */
   async generateHRSummary() {
+    const companyId = this.companyId();
     const [totalEmployees, activeEmployees, departmentCounts, leaveRequests] = await Promise.all([
-      this.prisma.employee.count(),
-      this.prisma.employee.count({ where: { status: 'active' } }),
+      this.prisma.employee.count({ where: { companyId } }),
+      this.prisma.employee.count({ where: { companyId, status: 'active' } }),
       this.prisma.employee.groupBy({
         by: ['departmentId'],
+        where: { companyId },
         _count: { id: true },
       }),
       this.prisma.leaveRequest.findMany({
-        where: { status: 'approved' },
+        where: { companyId, status: 'approved' },
         take: 100,
       }),
     ]);
@@ -133,13 +146,15 @@ export class ReportBuilderService {
    * Generate project status report
    */
   async generateProjectStatus(projectId?: string) {
-    const where: any = {};
-    if (projectId) where.id = projectId;
+    if (projectId) await this.tenancy.assertProjectAccess(projectId, false, false);
+    const projectIds = projectId ? [projectId] : await this.tenancy.accessibleProjectIds(false);
+    const where: any = { id: { in: projectIds } };
+    const companyId = this.companyId();
 
     const [projects, tasks, budgets] = await Promise.all([
       this.prisma.project.findMany({ where, take: 10 }),
-      this.prisma.task.findMany({ where: projectId ? { projectId } : undefined }),
-      this.prisma.budget.findMany({ where: projectId ? { projectId } : undefined }),
+      this.prisma.task.findMany({ where: { companyId, projectId: { in: projectIds } } }),
+      this.prisma.budget.findMany({ where: { companyId, projectId: { in: projectIds } } }),
     ]);
 
     return {
@@ -268,7 +283,7 @@ export class ReportBuilderService {
 
   private async generateExpenseReport(filters: any, fields: string[]) {
     const expenses = await this.prisma.expense.findMany({
-      where: filters,
+      where: { ...filters, companyId: this.companyId() },
       take: 500,
     });
 
@@ -282,7 +297,10 @@ export class ReportBuilderService {
 
   private async generatePayrollReport(filters: any, fields: string[]) {
     const entries = await this.prisma.payrollEntry.findMany({
-      where: filters,
+      where: {
+        ...filters,
+        run: { companyId: this.companyId() },
+      },
       take: 500,
     });
 
@@ -296,7 +314,7 @@ export class ReportBuilderService {
 
   private async generateAttendanceReport(filters: any, fields: string[]) {
     const records = await this.prisma.attendanceRecord.findMany({
-      where: filters,
+      where: { ...filters, companyId: this.companyId() },
       take: 500,
     });
 

@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 // One definition of the settings key, shared with the typed reader payroll uses.
 import { HR_SETUP_KEY, HrSetupService } from './hr-setup.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 const EMPLOYMENT_TYPES_KEY = 'hr-employment-types';
 const SALARY_FREQUENCIES_KEY = 'hr-salary-frequencies';
@@ -26,7 +27,10 @@ export class HrExtrasService {
     constructor(
         private prisma: PrismaService,
         private hrSetup: HrSetupService,
+        private tenancy: TenancyService,
     ) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     // ── Attendance ──
     findAllAttendance(employeeId?: string, date?: string) {
@@ -39,6 +43,7 @@ export class HrExtrasService {
         }
         return this.prisma.attendanceRecord.findMany({
             where: {
+                companyId: this.companyId(),
                 ...(employeeId ? { employeeId } : {}),
                 ...(dateFilter ? { date: dateFilter } : {}),
             },
@@ -46,14 +51,23 @@ export class HrExtrasService {
         });
     }
     findAttendance(id: string) {
-        return this.prisma.attendanceRecord.findUniqueOrThrow({ where: { id } });
+        return this.prisma.attendanceRecord.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
     async uploadProjectAttendance(data: any) {
         const projectId = String(data?.projectId ?? '');
         const rows = Array.isArray(data?.rows) ? data.rows : [];
         if (!projectId) throw new BadRequestException('Select a project.');
         if (rows.length === 0) throw new BadRequestException('Add at least one attendance row.');
-        const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true } });
+        const project = await this.prisma.project.findFirst({
+            where: {
+                id: projectId,
+                OR: [
+                    { ownerCompanyId: this.companyId() },
+                    { companyShares: { some: { receivingCompanyId: this.companyId(), status: 'active' } } },
+                ],
+            },
+            select: { id: true, name: true },
+        });
         if (!project) throw new NotFoundException('Project not found.');
         const results: any[] = [];
         const errors: { row: number; message: string }[] = [];
@@ -65,7 +79,7 @@ export class HrExtrasService {
             const personType = contractorId ? 'contractor' : 'employee';
             if (employeeId && contractorId) { errors.push({ row: index + 1, message: 'Select either an employee or a contractor, not both.' }); continue; }
             const employee = employeeId
-                ? await this.prisma.employee.findUnique({ where: { id: employeeId }, include: { department: { select: { name: true } } } })
+                ? await this.prisma.employee.findFirst({ where: { id: employeeId, companyId: this.companyId() }, include: { department: { select: { name: true } } } })
                 : null;
             const contractor = contractorId
                 ? await this.prisma.vendor.findUnique({ where: { id: contractorId } })
@@ -87,6 +101,7 @@ export class HrExtrasService {
             const dayStart = new Date(date); dayStart.setHours(0, 0, 0, 0);
             const dayEnd = new Date(dayStart); dayEnd.setDate(dayEnd.getDate() + 1);
             const recordData = {
+                companyId: this.companyId(),
                 employeeId: employee?.id ?? null,
                 employeeName: employee ? `${employee.firstName} ${employee.lastName}`.trim() : contractor!.name,
                 department: employee?.department?.name ?? (contractor?.trade || 'Contractor'), date, clockIn: row?.clockIn ? String(row.clockIn) : null,
@@ -98,6 +113,7 @@ export class HrExtrasService {
                 taskId: task?.id ?? null, taskName: task?.name ?? null,
             };
             const existing = await this.prisma.attendanceRecord.findFirst({ where: {
+                companyId: this.companyId(),
                 ...(employee ? { employeeId: employee.id } : { contractorId: contractor!.id, taskId: task!.id }),
                 projectId, date: { gte: dayStart, lt: dayEnd },
             } });
@@ -123,7 +139,7 @@ export class HrExtrasService {
         if (!user) throw new NotFoundException('Signed-in user not found');
 
         const employee = await this.prisma.employee.findFirst({
-            where: { OR: [{ userId: user.id }, { email: user.email }] },
+            where: { companyId: this.companyId(), OR: [{ userId: user.id }, { email: user.email }] },
             select: {
                 id: true,
                 firstName: true,
@@ -151,7 +167,7 @@ export class HrExtrasService {
         end.setDate(end.getDate() + 1);
 
         return this.prisma.attendanceRecord.findFirst({
-            where: { employeeId, date: { gte: start, lt: end } },
+            where: { companyId: this.companyId(), employeeId, date: { gte: start, lt: end } },
             orderBy: { date: 'desc' },
         });
     }
@@ -242,6 +258,7 @@ export class HrExtrasService {
         return this.prisma.attendanceRecord.create({
             data: {
                 employeeId: employee.id,
+                companyId: this.companyId(),
                 employeeName: employee.name,
                 department: employee.department,
                 date: new Date(),
@@ -274,28 +291,35 @@ export class HrExtrasService {
             },
         });
     }
-    createAttendance(data: any) {
-        return this.prisma.attendanceRecord.create({ data });
+    async createAttendance(data: any) {
+        if (data?.employeeId) {
+            await this.prisma.employee.findFirstOrThrow({ where: { id: String(data.employeeId), companyId: this.companyId() } });
+        }
+        const { companyId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.attendanceRecord.create({ data: { ...safeData, companyId: this.companyId() } });
     }
-    updateAttendance(id: string, data: any) {
-        return this.prisma.attendanceRecord.update({ where: { id }, data });
+    async updateAttendance(id: string, data: any) {
+        await this.prisma.attendanceRecord.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
+        const { companyId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.attendanceRecord.update({ where: { id }, data: safeData });
     }
-    deleteAttendance(id: string) {
+    async deleteAttendance(id: string) {
+        await this.prisma.attendanceRecord.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
         return this.prisma.attendanceRecord.delete({ where: { id } });
     }
 
     // ── Payroll Periods ──
     findAllPeriods() {
-        return this.prisma.payrollPeriod.findMany({ orderBy: { startDate: 'desc' } });
+        return this.prisma.payrollPeriod.findMany({ where: { companyId: this.companyId() }, orderBy: { startDate: 'desc' } });
     }
     findPeriod(id: string) {
-        return this.prisma.payrollPeriod.findUniqueOrThrow({
-            where: { id },
+        return this.prisma.payrollPeriod.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { payrollRuns: true },
         });
     }
     createPeriod(data: any) {
-        return this.prisma.payrollPeriod.create({ data });
+        return this.prisma.payrollPeriod.create({ data: { ...data, companyId: this.companyId() } });
     }
 
     /**
@@ -314,7 +338,7 @@ export class HrExtrasService {
         const normalized = frequency.toLowerCase().replace(/[\s-]/g, '');
 
         const last = await this.prisma.payrollPeriod.findFirst({
-            where: selected ? { salaryFrequencyId: selected.id } : {},
+            where: { companyId: this.companyId(), ...(selected ? { salaryFrequencyId: selected.id } : {}) },
             orderBy: { endDate: 'desc' },
         });
 
@@ -365,30 +389,30 @@ export class HrExtrasService {
         return { name, startDate: iso(start), endDate: iso(end), frequency, salaryFrequencyId: selected?.id ?? null };
     }
     updatePeriod(id: string, data: any) {
-        return this.prisma.payrollPeriod.update({ where: { id }, data });
+        return this.prisma.payrollPeriod.updateMany({ where: { id, companyId: this.companyId() }, data });
     }
     deletePeriod(id: string) {
-        return this.prisma.payrollPeriod.delete({ where: { id } });
+        return this.prisma.payrollPeriod.deleteMany({ where: { id, companyId: this.companyId() } });
     }
 
     // ── Payroll Runs ──
     findAllRuns(periodId?: string) {
         return this.prisma.payrollRun.findMany({
-            where: periodId ? { periodId } : {},
+            where: { companyId: this.companyId(), ...(periodId ? { periodId } : {}) },
             include: { entries: true },
             orderBy: { createdAt: 'desc' },
         });
     }
     findRun(id: string) {
-        return this.prisma.payrollRun.findUniqueOrThrow({
-            where: { id },
+        return this.prisma.payrollRun.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { entries: true },
         });
     }
     async createRun(data: any) {
         const periodId = String(data?.periodId ?? '');
         if (!periodId) throw new BadRequestException('Select a payroll period.');
-        const period = await this.prisma.payrollPeriod.findUnique({ where: { id: periodId } });
+        const period = await this.prisma.payrollPeriod.findFirst({ where: { id: periodId, companyId: this.companyId() } });
         if (!period) throw new NotFoundException('Payroll period not found.');
         if (String(period.status).toLowerCase() === 'closed') {
             throw new BadRequestException('A closed payroll period cannot be processed.');
@@ -398,7 +422,7 @@ export class HrExtrasService {
         const projectId = scope === 'project' ? String(data?.projectId ?? '') : null;
         if (scope === 'project' && !projectId) throw new BadRequestException('Select a payroll project.');
         const project = projectId
-            ? await this.prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true } })
+            ? await this.prisma.project.findFirst({ where: { id: projectId, ownerCompanyId: this.companyId() }, select: { id: true, name: true } })
             : null;
         if (projectId && !project) throw new NotFoundException('Payroll project not found.');
 
@@ -406,7 +430,7 @@ export class HrExtrasService {
         const frequencies = await this.findSalaryFrequencies() as any[];
         const frequency = frequencies.find((item) => item.id === salaryFrequencyId);
         const existingRun = await this.prisma.payrollRun.findFirst({
-            where: { periodId, scope, projectId, salaryFrequencyId: salaryFrequencyId || null },
+            where: { companyId: this.companyId(), periodId, scope, projectId, salaryFrequencyId: salaryFrequencyId || null },
             select: { id: true },
         });
         if (existingRun) {
@@ -414,6 +438,7 @@ export class HrExtrasService {
         }
         const employees = await this.prisma.employee.findMany({
             where: {
+                companyId: this.companyId(),
                 status: 'active',
                 paysSalary: true,
                 paymentSource: scope,
@@ -428,9 +453,9 @@ export class HrExtrasService {
         }
         const employeeIds = employees.map((employee) => employee.id);
         const [inputs, attendance, unpaidLeave] = await Promise.all([
-            this.prisma.payrollInput.findMany({ where: { employeeId: { in: employeeIds }, status: 'pending', effectiveDate: { gte: period.startDate, lte: period.endDate } } }),
-            this.prisma.attendanceRecord.findMany({ where: { employeeId: { in: employeeIds }, date: { gte: period.startDate, lte: period.endDate } } }),
-            this.prisma.leaveRequest.findMany({ where: { employeeId: { in: employeeIds }, status: 'approved', startDate: { lte: period.endDate }, endDate: { gte: period.startDate }, leaveType: { paid: false } }, include: { leaveType: true } }),
+            this.prisma.payrollInput.findMany({ where: { companyId: this.companyId(), employeeId: { in: employeeIds }, status: 'pending', effectiveDate: { gte: period.startDate, lte: period.endDate } } }),
+            this.prisma.attendanceRecord.findMany({ where: { companyId: this.companyId(), employeeId: { in: employeeIds }, date: { gte: period.startDate, lte: period.endDate } } }),
+            this.prisma.leaveRequest.findMany({ where: { companyId: this.companyId(), employeeId: { in: employeeIds }, status: 'approved', startDate: { lte: period.endDate }, endDate: { gte: period.startDate }, leaveType: { paid: false } }, include: { leaveType: true } }),
         ]);
         const exclusionTypes = new Set(['abscondment', 'dismissal', 'suspension', 'termination', 'resignation']);
         const additionTypes = new Set(['incentive', 'overtime', 'salary_variable', 'reinstatement', 'new_hire']);
@@ -459,6 +484,7 @@ export class HrExtrasService {
         return this.prisma.$transaction(async (tx) => {
             const run = await tx.payrollRun.create({
                 data: {
+                    companyId: this.companyId(),
                     periodId: period.id,
                     periodName: period.name,
                     month: runDate.getMonth() + 1,
@@ -496,15 +522,16 @@ export class HrExtrasService {
         });
     }
     updateRun(id: string, data: any) {
-        return this.prisma.payrollRun.update({ where: { id }, data });
+        return this.prisma.payrollRun.updateMany({ where: { id, companyId: this.companyId() }, data });
     }
 
     // ── Payroll Entries ──
     findEntriesByRun(runId: string) {
-        return this.prisma.payrollEntry.findMany({ where: { runId } });
+        return this.prisma.payrollEntry.findMany({ where: { runId, run: { companyId: this.companyId() } } });
     }
     async departmentPayrollSummary() {
         const latest = await this.prisma.payrollRun.findFirst({
+            where: { companyId: this.companyId() },
             orderBy: { createdAt: 'desc' },
             include: { entries: true },
         });
@@ -532,19 +559,19 @@ export class HrExtrasService {
     }
 
     findPayrollInputs(employeeId?: string, status?: string) {
-        return this.prisma.payrollInput.findMany({ where: { ...(employeeId ? { employeeId } : {}), ...(status ? { status } : {}) }, orderBy: { effectiveDate: 'desc' } });
+        return this.prisma.payrollInput.findMany({ where: { companyId: this.companyId(), ...(employeeId ? { employeeId } : {}), ...(status ? { status } : {}) }, orderBy: { effectiveDate: 'desc' } });
     }
     async createPayrollInput(data: any) {
         const employeeId = String(data?.employeeId ?? '');
-        const employee = await this.prisma.employee.findUnique({ where: { id: employeeId }, select: { firstName: true, lastName: true } });
+        const employee = await this.prisma.employee.findFirst({ where: { id: employeeId, companyId: this.companyId() }, select: { firstName: true, lastName: true } });
         if (!employee) throw new BadRequestException('Select a valid employee.');
         const type = String(data?.type ?? '').trim().toLowerCase();
         const allowed = ['abscondment', 'absenteeism', 'dismissal', 'incentive', 'new_hire', 'overtime', 'penalty', 'loan', 'reinstatement', 'resignation', 'salary_variable', 'suspension', 'termination', 'voluntary_contribution'];
         if (!allowed.includes(type)) throw new BadRequestException('Select a valid payroll input type.');
-        return this.prisma.payrollInput.create({ data: { employeeId, employeeName: `${employee.firstName} ${employee.lastName}`.trim(), type, amount: Number(data?.amount ?? 0), quantity: Number(data?.quantity ?? 0), effectiveDate: new Date(data?.effectiveDate), notes: data?.notes ? String(data.notes) : null } });
+        return this.prisma.payrollInput.create({ data: { companyId: this.companyId(), employeeId, employeeName: `${employee.firstName} ${employee.lastName}`.trim(), type, amount: Number(data?.amount ?? 0), quantity: Number(data?.quantity ?? 0), effectiveDate: new Date(data?.effectiveDate), notes: data?.notes ? String(data.notes) : null } });
     }
     async deletePayrollInput(id: string) {
-        const input = await this.prisma.payrollInput.findUniqueOrThrow({ where: { id } });
+        const input = await this.prisma.payrollInput.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
         if (input.status !== 'pending') throw new ConflictException('Applied payroll inputs cannot be deleted.');
         await this.prisma.payrollInput.delete({ where: { id } });
         return { id, deleted: true };
@@ -553,37 +580,44 @@ export class HrExtrasService {
     // ── Payslips ──
     findAllPayslips(employeeId?: string) {
         return this.prisma.payslip.findMany({
-            where: employeeId ? { employeeId } : {},
+            where: { companyId: this.companyId(), ...(employeeId ? { employeeId } : {}) },
             orderBy: { issuedAt: 'desc' },
         });
     }
     findPayslip(id: string) {
-        return this.prisma.payslip.findUniqueOrThrow({ where: { id } });
+        return this.prisma.payslip.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
     createPayslip(data: any) {
-        return this.prisma.payslip.create({ data });
+        return this.prisma.payslip.create({ data: { ...data, companyId: this.companyId() } });
     }
     updatePayslip(id: string, data: any) {
-        return this.prisma.payslip.update({ where: { id }, data });
+        return this.prisma.payslip.updateMany({ where: { id, companyId: this.companyId() }, data });
     }
 
     // ── Appraisals ──
     findAllAppraisals(employeeId?: string) {
         return this.prisma.appraisal.findMany({
-            where: employeeId ? { employeeId } : {},
+            where: { companyId: this.companyId(), ...(employeeId ? { employeeId } : {}) },
             orderBy: { reviewDate: 'desc' },
         });
     }
     findAppraisal(id: string) {
-        return this.prisma.appraisal.findUniqueOrThrow({ where: { id } });
+        return this.prisma.appraisal.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
-    createAppraisal(data: any) {
-        return this.prisma.appraisal.create({ data });
+    async createAppraisal(data: any) {
+        if (data?.employeeId) {
+            await this.prisma.employee.findFirstOrThrow({ where: { id: String(data.employeeId), companyId: this.companyId() } });
+        }
+        const { companyId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.appraisal.create({ data: { ...safeData, companyId: this.companyId() } });
     }
-    updateAppraisal(id: string, data: any) {
-        return this.prisma.appraisal.update({ where: { id }, data });
+    async updateAppraisal(id: string, data: any) {
+        await this.prisma.appraisal.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
+        const { companyId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.appraisal.update({ where: { id }, data: safeData });
     }
-    deleteAppraisal(id: string) {
+    async deleteAppraisal(id: string) {
+        await this.prisma.appraisal.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
         return this.prisma.appraisal.delete({ where: { id } });
     }
 
@@ -842,7 +876,7 @@ export class HrExtrasService {
 
     // ── HR Setup ──
     async getHrSetup() {
-        const row = await this.prisma.systemSetting.findUnique({ where: { key: HR_SETUP_KEY } });
+        const row = await this.prisma.systemSetting.findUnique({ where: { key: this.tenancy.settingsKey(HR_SETUP_KEY) } });
         return (row?.value as Record<string, unknown>) ?? {};
     }
     /**
@@ -872,8 +906,8 @@ export class HrExtrasService {
             }),
         );
         await this.prisma.systemSetting.upsert({
-            where: { key: HR_SETUP_KEY },
-            create: { key: HR_SETUP_KEY, value },
+            where: { key: this.tenancy.settingsKey(HR_SETUP_KEY) },
+            create: { key: this.tenancy.settingsKey(HR_SETUP_KEY), value },
             update: { value },
         });
         return { saved: true, ...value };
@@ -888,8 +922,8 @@ export class HrExtrasService {
     async getHrSetupSummary() {
         const setup = await this.getHrSetup();
         const [employees, departments] = await Promise.all([
-            this.prisma.employee.count({ where: { status: { not: 'inactive' } } }),
-            this.prisma.department.count(),
+            this.prisma.employee.count({ where: { companyId: this.companyId(), status: { not: 'inactive' } } }),
+            this.prisma.department.count({ where: { companyId: this.companyId() } }),
         ]);
 
         return {

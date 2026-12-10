@@ -49,21 +49,24 @@ export class ProcurementRequestsService {
     ) { }
 
     // ── Purchase Requests ──
-    findAllPRs(status?: string) {
+    findAllPRs(status?: string, companyId?: string) {
         return this.prisma.purchaseRequest.findMany({
-            where: status ? { status } : {},
+            where: { ...(companyId ? { companyId } : {}), ...(status ? { status } : {}) },
             orderBy: { createdAt: 'desc' },
         });
     }
-    findPR(id: string) {
-        return this.prisma.purchaseRequest.findUniqueOrThrow({ where: { id } });
+    async findPR(id: string, companyId?: string) {
+        const request = await this.prisma.purchaseRequest.findFirst({ where: { id, ...(companyId ? { companyId } : {}) } });
+        if (!request) throw new NotFoundException('Purchase request not found');
+        return request;
     }
-    async createPR(data: any) {
+    async createPR(data: any, companyId: string) {
         // From the PurchaseRequest sequence in Settings > Numbering ("PR-{N:4}").
         // `PR-${Date.now()}` ignored that configuration and produced references
         // like PR-1785770844706, which match no convention and cannot be cited.
         const { reference: prRef } = await this.numbering.allocate('PurchaseRequest');
         const prData: any = {
+            companyId,
             prRef,
             title: data.title,
             projectId: data.projectId ?? null,
@@ -101,8 +104,9 @@ export class ProcurementRequestsService {
             return pr;
         });
     }
-    async updatePR(id: string, data: any) {
-        const existing = await this.prisma.purchaseRequest.findUniqueOrThrow({ where: { id } });
+    async updatePR(id: string, data: any, companyId?: string) {
+        const existing = await this.prisma.purchaseRequest.findFirst({ where: { id, ...(companyId ? { companyId } : {}) } });
+        if (!existing) throw new NotFoundException('Purchase request not found');
         const updated = await this.prisma.purchaseRequest.update({ where: { id }, data });
         const status = normaliseStatus(updated.status);
         const statusChanged = status !== normaliseStatus(existing.status);
@@ -134,29 +138,30 @@ export class ProcurementRequestsService {
         }
         return updated;
     }
-    deletePR(id: string) {
+    async deletePR(id: string, companyId: string) {
+        await this.prisma.purchaseRequest.findFirstOrThrow({ where: { id, companyId }, select: { id: true } });
         return this.prisma.purchaseRequest.delete({ where: { id } });
     }
 
     // ── Purchase Invoices ──
-    findAllInvoices(status?: string) {
+    findAllInvoices(status?: string, companyId?: string) {
         return this.prisma.purchaseInvoice.findMany({
-            where: status ? { status } : {},
+            where: { ...(companyId ? { companyId } : {}), ...(status ? { status } : {}) },
             orderBy: { createdAt: 'desc' },
         });
     }
-    findInvoice(id: string) {
-        return this.prisma.purchaseInvoice.findUniqueOrThrow({ where: { id } });
+    findInvoice(id: string, companyId: string) {
+        return this.prisma.purchaseInvoice.findFirstOrThrow({ where: { id, companyId } });
     }
-    async createInvoice(data: any) {
+    async createInvoice(data: any, companyId: string) {
         // From the PurchaseInvoice sequence in Settings › Numbering ("PI-{N:3}").
         // `INV-${Date.now()}` ignored that configuration and produced references
         // like INV-1785770844706, which match no convention and cannot be cited.
-        const { invoiceNo: supplied, ...rest } = data ?? {};
+        const { invoiceNo: supplied, companyId: _ignored, ...rest } = data ?? {};
         const invoiceNo =
             String(supplied ?? '').trim() ||
             (await this.numbering.allocate('PurchaseInvoice')).reference;
-        return this.prisma.purchaseInvoice.create({ data: { ...rest, invoiceNo } });
+        return this.prisma.purchaseInvoice.create({ data: { ...rest, companyId, invoiceNo } });
     }
 
     /**
@@ -168,8 +173,8 @@ export class ProcurementRequestsService {
      * will become, not just the invoice. `updateInvoice` (which moves it to
      * `approved`) does not touch this; posting reads it back unchanged.
      */
-    async sendInvoiceForApproval(id: string, postingDraft: any) {
-        const invoice = await this.prisma.purchaseInvoice.findUnique({ where: { id } });
+    async sendInvoiceForApproval(id: string, postingDraft: any, companyId: string) {
+        const invoice = await this.prisma.purchaseInvoice.findFirst({ where: { id, companyId } });
         if (!invoice) throw new NotFoundException('Purchase invoice not found');
         if (normaliseStatus(invoice.status) !== 'pending_review') {
             throw new BadRequestException(
@@ -205,9 +210,11 @@ export class ProcurementRequestsService {
      * what makes "Paid in Finance shows as Paid on the PO" true rather than
      * something a user has to keep in their head.
      */
-    async updateInvoice(id: string, data: any) {
-        const invoice = await this.prisma.purchaseInvoice.update({ where: { id }, data });
-        const status = normaliseStatus(data?.status);
+    async updateInvoice(id: string, data: any, companyId?: string) {
+        if (companyId) await this.assertInvoiceOwned(id, companyId);
+        const { companyId: _ignored, ...input } = data ?? {};
+        const invoice = await this.prisma.purchaseInvoice.update({ where: { id }, data: input });
+        const status = normaliseStatus(input?.status);
 
         const poStatus =
             status === 'approved'
@@ -248,7 +255,8 @@ export class ProcurementRequestsService {
         return invoice;
     }
 
-    async recordInvoicePayment(id: string, body: any) {
+    async recordInvoicePayment(id: string, body: any, companyId: string) {
+        await this.assertInvoiceOwned(id, companyId);
         const amount = Number(body?.amount);
         if (!Number.isFinite(amount) || amount <= 0) {
             throw new BadRequestException('Payment amount must be greater than zero.');
@@ -304,8 +312,8 @@ export class ProcurementRequestsService {
      * left. A cancellation keeps the history and releases the order back to
      * procurement.
      */
-    async cancelInvoice(id: string, reason?: string) {
-        const invoice = await this.prisma.purchaseInvoice.findUnique({ where: { id } });
+    async cancelInvoice(id: string, reason: string | undefined, companyId: string) {
+        const invoice = await this.prisma.purchaseInvoice.findFirst({ where: { id, companyId } });
         if (!invoice) throw new NotFoundException('Purchase invoice not found');
         if (normaliseStatus(invoice.status) === 'paid') {
             throw new BadRequestException(
@@ -342,24 +350,24 @@ export class ProcurementRequestsService {
     }
 
     // ── Sent RFQs ──
-    findAllRFQs(status?: string) {
+    findAllRFQs(status?: string, companyId?: string) {
         return this.prisma.sentRFQ.findMany({
-            where: status ? { status } : {},
+            where: { ...(companyId ? { companyId } : {}), ...(status ? { status } : {}) },
             orderBy: { sentDate: 'desc' },
         });
     }
-    findRFQ(id: string) {
+    findRFQ(id: string, companyId?: string) {
         // Callers may pass either the cuid id or the human-readable rfqRef.
         return this.prisma.sentRFQ.findFirstOrThrow({
-            where: { OR: [{ id }, { rfqRef: id }] },
+            where: { ...(companyId ? { companyId } : {}), OR: [{ id }, { rfqRef: id }] },
         });
     }
-    async createRFQ(data: any) {
+    async createRFQ(data: any, companyId: string) {
         if (!data?.prRef) {
             throw new BadRequestException('An RFQ must reference a purchase request.');
         }
         const purchaseRequest = await this.prisma.purchaseRequest.findUnique({
-            where: { prRef: String(data.prRef) },
+            where: { prRef: String(data.prRef), companyId },
         });
         const prStatus = normaliseStatus(purchaseRequest?.status);
         if (!purchaseRequest || !['not_raised', 'raised'].includes(prStatus)) {
@@ -368,6 +376,7 @@ export class ProcurementRequestsService {
         // From the RFQ sequence in Settings > Numbering ("RFQ-{N:4}").
         const { reference: rfqRef } = await this.numbering.allocate('RFQ');
         const rfqData: any = {
+            companyId,
             supplierName: data.supplierName,
             supplierId: data.supplierId ?? null,
             status: data.status ?? 'Sent',
@@ -397,7 +406,7 @@ export class ProcurementRequestsService {
             });
 
             const supplier = data.supplierId
-                ? await this.prisma.supplier.findUnique({ where: { id: data.supplierId } }).catch(() => null)
+                ? await this.prisma.supplier.findFirst({ where: { id: data.supplierId, companyId } }).catch(() => null)
                 : null;
             // An explicit address wins over the supplier's filed one — that is
             // the whole point of letting it be edited. Sending is no longer
@@ -418,22 +427,25 @@ export class ProcurementRequestsService {
             return rfq;
         });
     }
-    updateRFQ(id: string, data: any) {
-        return this.prisma.sentRFQ.update({ where: { id }, data });
+    async updateRFQ(id: string, data: any, companyId?: string) {
+        if (companyId) await this.prisma.sentRFQ.findFirstOrThrow({ where: { id, companyId }, select: { id: true } });
+        const { companyId: _ignored, ...input } = data ?? {};
+        return this.prisma.sentRFQ.update({ where: { id }, data: input });
     }
-    deleteRFQ(id: string) {
+    async deleteRFQ(id: string, companyId: string) {
+        await this.prisma.sentRFQ.findFirstOrThrow({ where: { id, companyId }, select: { id: true } });
         return this.prisma.sentRFQ.delete({ where: { id } });
     }
 
     // ── Received Quotes ──
-    findAllQuotes(status?: string) {
+    findAllQuotes(status?: string, companyId?: string) {
         return this.prisma.receivedQuote.findMany({
-            where: status ? { status } : {},
+            where: { ...(companyId ? { companyId } : {}), ...(status ? { status } : {}) },
             orderBy: { receivedDate: 'desc' },
         });
     }
-    findQuote(id: string) {
-        return this.prisma.receivedQuote.findUniqueOrThrow({ where: { id } });
+    findQuote(id: string, companyId: string) {
+        return this.prisma.receivedQuote.findFirstOrThrow({ where: { id, companyId } });
     }
     /**
      * Records a supplier's quote.
@@ -454,6 +466,7 @@ export class ProcurementRequestsService {
         }
         return this.prisma.receivedQuote.create({
             data: {
+                companyId: rfq.companyId,
                 rfqRef: rfq.rfqRef,
                 // What the quote is for. Quote comparison groups on this.
                 prRef,
@@ -590,8 +603,14 @@ export class ProcurementRequestsService {
             },
         });
     }
-    deleteQuote(id: string) {
+    async deleteQuote(id: string, companyId: string) {
+        await this.prisma.receivedQuote.findFirstOrThrow({ where: { id, companyId }, select: { id: true } });
         return this.prisma.receivedQuote.delete({ where: { id } });
+    }
+
+    private async assertInvoiceOwned(id: string, companyId: string) {
+        const invoice = await this.prisma.purchaseInvoice.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!invoice) throw new NotFoundException('Purchase invoice not found');
     }
 
     /**
@@ -609,6 +628,7 @@ export class ProcurementRequestsService {
      */
     private async raisePurchaseOrderFromQuote(quote: {
         id: string;
+        companyId: string | null;
         prRef: string | null;
         supplierId: string | null;
         supplierName: string;
@@ -617,7 +637,7 @@ export class ProcurementRequestsService {
         validUntil: Date | null;
     }) {
         const existing = await this.prisma.purchaseOrder.findFirst({
-            where: { quoteRef: quote.id },
+            where: { quoteRef: quote.id, companyId: quote.companyId },
             select: { id: true },
         });
         if (existing) return existing;
@@ -630,7 +650,7 @@ export class ProcurementRequestsService {
             quote.supplierId ??
             (
                 await this.prisma.supplier.findFirst({
-                    where: { name: { equals: quote.supplierName, mode: 'insensitive' } },
+                    where: { companyId: quote.companyId, name: { equals: quote.supplierName, mode: 'insensitive' } },
                     select: { id: true },
                 })
             )?.id;
@@ -643,7 +663,7 @@ export class ProcurementRequestsService {
         // Delivery is due when the request that started this asked for it; the
         // quote's validity, then a fortnight, are the fallbacks.
         const pr = quote.prRef
-            ? await this.prisma.purchaseRequest.findUnique({ where: { prRef: quote.prRef } })
+            ? await this.prisma.purchaseRequest.findFirst({ where: { prRef: quote.prRef, companyId: quote.companyId } })
             : null;
         const days = pr?.daysToDeliver ?? null;
         const expectedDate =
@@ -661,6 +681,7 @@ export class ProcurementRequestsService {
         const { reference: poRef } = await this.numbering.allocate('PurchaseOrder');
         const po = await this.prisma.purchaseOrder.create({
             data: {
+                companyId: quote.companyId,
                 poRef,
                 prRef: quote.prRef,
                 mrRef: pr?.mrRef ?? null,
@@ -684,13 +705,13 @@ export class ProcurementRequestsService {
         });
         if (quote.prRef) {
             await this.prisma.purchaseRequest
-                .updateMany({ where: { prRef: quote.prRef }, data: { status: 'quotes_received' } })
+                .updateMany({ where: { prRef: quote.prRef, companyId: quote.companyId }, data: { status: 'quotes_received' } })
                 .catch(() => undefined);
             // Losing quotes for the same request are closed out, so the list does
             // not keep offering an approval for something already bought.
             await this.prisma.receivedQuote
                 .updateMany({
-                    where: { prRef: quote.prRef, id: { not: quote.id }, status: 'pending_review' },
+                    where: { companyId: quote.companyId, prRef: quote.prRef, id: { not: quote.id }, status: 'pending_review' },
                     data: { status: 'rejected' },
                 })
                 .catch(() => undefined);

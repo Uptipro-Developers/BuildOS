@@ -3,7 +3,11 @@ import { ResponsibilitiesService } from './responsibilities.service';
 
 describe('ResponsibilitiesService authorization', () => {
     const prisma: any = { user: { findUnique: jest.fn() } };
-    const service = new ResponsibilitiesService(prisma, {} as any);
+    const service = new ResponsibilitiesService(
+        prisma,
+        {} as any,
+        { currentCompanyId: () => 'company_default' } as any,
+    );
 
     beforeEach(() => jest.clearAllMocks());
 

@@ -4,7 +4,7 @@ import { EmployeesService } from './employees.service';
 describe('EmployeesService document CRUD', () => {
     const makeService = () => {
         const prisma: any = {
-            employee: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'emp-1' }) },
+            employee: { findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'emp-1' }) },
             documentUpload: {
                 create: jest.fn(({ data }) => Promise.resolve({ id: 'doc-1', ...data })),
                 findFirst: jest.fn().mockResolvedValue({
@@ -16,7 +16,16 @@ describe('EmployeesService document CRUD', () => {
                 delete: jest.fn().mockResolvedValue({ id: 'doc-1' }),
             },
         };
-        return { prisma, service: new EmployeesService(prisma, {} as any, {} as any, {} as any) };
+        return {
+            prisma,
+            service: new EmployeesService(
+                prisma,
+                {} as any,
+                {} as any,
+                {} as any,
+                { currentCompanyId: () => 'company_default', settingsKey: (key: string) => key } as any,
+            ),
+        };
     };
 
     it('requires a document type when creating a document', async () => {

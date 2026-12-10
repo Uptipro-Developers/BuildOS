@@ -4,10 +4,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class TimelineService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
+
+  private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
   /**
    * Create project timeline
@@ -17,9 +20,11 @@ export class TimelineService {
     if (createDto.phases && Array.isArray(createDto.phases)) {
       this.validatePhases(createDto.phases);
     }
+    if (createDto.projectId) await this.tenancy.assertProjectAccess(String(createDto.projectId), true);
 
     return this.prisma.timeline.create({
       data: {
+        companyId: this.companyId(),
         name: createDto.name,
         projectId: createDto.projectId,
         projectName: createDto.projectName,
@@ -35,7 +40,7 @@ export class TimelineService {
    * Get timeline by ID
    */
   async getTimeline(id: string) {
-    const timeline = await this.prisma.timeline.findUnique({ where: { id } });
+    const timeline = await this.prisma.timeline.findFirst({ where: { id, companyId: this.companyId() } });
 
     if (!timeline) {
       throw new NotFoundException(`Timeline ${id} not found`);
@@ -51,8 +56,9 @@ export class TimelineService {
    * Get all timelines for a project
    */
   async getProjectTimelines(projectId: string) {
+    await this.tenancy.assertProjectAccess(projectId, false, false);
     const timelines = await this.prisma.timeline.findMany({
-      where: { projectId },
+      where: { projectId, companyId: this.companyId() },
     });
 
     return timelines.map((t) => ({

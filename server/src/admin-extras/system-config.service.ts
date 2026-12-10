@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 interface EmailConfig {
   id: string;
@@ -15,31 +16,23 @@ interface EmailConfig {
 
 @Injectable()
 export class SystemConfigService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
 
   /**
    * Get company profile
    */
   async getCompanyProfile() {
-    let profile = await this.prisma.companyProfile.findUnique({
-      where: { id: 'singleton' },
+    return this.prisma.company.findUniqueOrThrow({
+      where: { id: this.tenancy.currentCompanyId() || 'company_default' },
     });
-
-    if (!profile) {
-      profile = await this.prisma.companyProfile.create({
-        data: { id: 'singleton' },
-      });
-    }
-
-    return profile;
   }
 
   /**
    * Update company profile
    */
   async updateCompanyProfile(data: any) {
-    return this.prisma.companyProfile.update({
-      where: { id: 'singleton' },
+    return this.prisma.company.update({
+      where: { id: this.tenancy.currentCompanyId() || 'company_default' },
       data,
     });
   }
@@ -48,7 +41,9 @@ export class SystemConfigService {
    * Get all tax configurations
    */
   async getTaxConfigs() {
-    return this.prisma.taxConfig.findMany();
+    return this.prisma.taxConfig.findMany({
+      where: { companyId: this.tenancy.currentCompanyId() || 'company_default' },
+    });
   }
 
   /**
@@ -56,28 +51,32 @@ export class SystemConfigService {
    */
   async saveTaxConfig(data: any) {
     if (data.id) {
-      return this.prisma.taxConfig.update({
-        where: { id: data.id },
+      return this.prisma.taxConfig.updateMany({
+        where: { id: data.id, companyId: this.tenancy.currentCompanyId() || 'company_default' },
         data,
       });
     }
 
-    return this.prisma.taxConfig.create({ data });
+    return this.prisma.taxConfig.create({
+      data: { ...data, companyId: this.tenancy.currentCompanyId() || 'company_default' },
+    });
   }
 
   /**
    * Delete tax configuration
    */
   async deleteTaxConfig(id: string) {
-    return this.prisma.taxConfig.delete({ where: { id } });
+    return this.prisma.taxConfig.deleteMany({
+      where: { id, companyId: this.tenancy.currentCompanyId() || 'company_default' },
+    });
   }
 
   /**
    * Get approval workflows
    */
-  async getApprovalWorkflows() {
+  async getApprovalWorkflows(companyId: string) {
     const workflows = await this.prisma.approvalWorkflow.findMany({
-      include: { nodes: true, rules: true },
+      where: { companyId }, include: { nodes: true, rules: true },
     });
     return workflows;
   }
@@ -85,10 +84,11 @@ export class SystemConfigService {
   /**
    * Create approval workflow
    */
-  async createApprovalWorkflow(data: any) {
+  async createApprovalWorkflow(data: any, companyId: string) {
     const workflow = await this.prisma.approvalWorkflow.create({
       data: {
         name: data.name,
+        companyId,
         description: data.description,
         processType: data.processType,
         isActive: data.isActive ?? true,
@@ -118,7 +118,8 @@ export class SystemConfigService {
   /**
    * Update approval workflow
    */
-  async updateApprovalWorkflow(id: string, data: any) {
+  async updateApprovalWorkflow(id: string, data: any, companyId: string) {
+    await this.prisma.approvalWorkflow.findFirstOrThrow({ where: { id, companyId }, select: { id: true } });
     return this.prisma.approvalWorkflow.update({
       where: { id },
       data,
@@ -128,7 +129,8 @@ export class SystemConfigService {
   /**
    * Delete approval workflow
    */
-  async deleteApprovalWorkflow(id: string) {
+  async deleteApprovalWorkflow(id: string, companyId: string) {
+    await this.prisma.approvalWorkflow.findFirstOrThrow({ where: { id, companyId }, select: { id: true } });
     // Delete related nodes and rules
     await this.prisma.approvalNode.deleteMany({ where: { workflowId: id } });
     await this.prisma.approvalRule.deleteMany({ where: { workflowId: id } });

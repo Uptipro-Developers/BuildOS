@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class AuditLogService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
 
   async logAction(
     userId: string | null,
@@ -46,7 +47,8 @@ export class AuditLogService {
     limit = 100,
     skip = 0,
   ) {
-    const where: any = {};
+    const companyId = this.tenancy.currentCompanyId();
+    const where: any = companyId ? { user: { companyId } } : {};
 
     if (filters?.userId) where.userId = filters.userId;
     if (filters?.entity) where.entity = filters.entity;

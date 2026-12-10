@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationDispatchService } from '../notifications/notification-dispatch.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 const FINANCE_CONFIG_KEY = 'finance-config';
 
@@ -9,7 +10,10 @@ export class ExpensesService {
     constructor(
         private prisma: PrismaService,
         private notifications: NotificationDispatchService,
+        private tenancy: TenancyService,
     ) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     /**
      * The approval threshold from Finance › Configuration.
@@ -20,7 +24,7 @@ export class ExpensesService {
      */
     private async approvalThreshold(): Promise<number | null> {
         const row = await this.prisma.systemSetting
-            .findUnique({ where: { key: FINANCE_CONFIG_KEY } })
+            .findUnique({ where: { key: this.tenancy.settingsKey(FINANCE_CONFIG_KEY) } })
             .catch(() => null);
         const raw = (row?.value as Record<string, unknown> | undefined)
             ?.approvalThreshold;
@@ -35,17 +39,20 @@ export class ExpensesService {
             where: {
                 ...(status ? { status: status as any } : {}),
                 ...(projectId ? { projectId } : {}),
+                companyId: this.companyId(),
             },
             include: { project: true },
             orderBy: { date: 'desc' },
         });
     }
 
-    findOne(id: string) {
-        return this.prisma.expense.findUniqueOrThrow({
-            where: { id },
+    async findOne(id: string) {
+        const expense = await this.prisma.expense.findFirst({
+            where: { id, companyId: this.companyId() },
             include: { project: true },
         });
+        if (!expense) throw new NotFoundException('Expense not found');
+        return expense;
     }
 
     /**
@@ -72,9 +79,11 @@ export class ExpensesService {
     }
 
     async create(data: any) {
+        if (data?.projectId) await this.tenancy.assertProjectAccess(String(data.projectId), true);
         const withStatus = await this.withThreshold(data, Number(data?.amount));
+        const { companyId: _ignored, ...safeData } = withStatus ?? {};
         const expense = await this.prisma.expense.create({
-            data: withStatus,
+            data: { ...safeData, companyId: this.companyId() },
             include: { project: true },
         });
         this.announce(expense, String(data?.status ?? ''));
@@ -83,15 +92,18 @@ export class ExpensesService {
 
     async update(id: string, data: any) {
         // The amount may not be in the patch, so the stored one decides.
-        const existing = await this.prisma.expense.findUnique({
-            where: { id },
-            select: { amount: true, status: true },
+        const existing = await this.prisma.expense.findFirst({
+            where: { id, companyId: this.companyId() },
+            select: { amount: true, status: true, projectId: true },
         });
+        if (!existing) return this.findOne(id);
+        if (existing.projectId) await this.tenancy.assertProjectAccess(existing.projectId, true);
         const amount = Number(data?.amount ?? existing?.amount);
         const withStatus = await this.withThreshold(data, amount);
+        const { companyId: _ignoredCompany, projectId: _ignoredProject, ...safeData } = withStatus ?? {};
         const expense = await this.prisma.expense.update({
             where: { id },
-            data: withStatus,
+            data: safeData,
             include: { project: true },
         });
         // Only a change of status is worth announcing; editing a description is
@@ -138,7 +150,9 @@ export class ExpensesService {
         });
     }
 
-    remove(id: string) {
+    async remove(id: string) {
+        const current = await this.findOne(id);
+        if (current.projectId) await this.tenancy.assertProjectAccess(current.projectId, true);
         return this.prisma.expense.delete({ where: { id } });
     }
 }

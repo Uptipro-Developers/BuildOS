@@ -21,6 +21,21 @@ export class ProjectsController {
         return this.projectsService.create(body, this.userId(req));
     }
 
+    @Get(':id/company-shares')
+    companyShares(@Param('id') id: string, @Req() req?: any) {
+        return this.projectsService.companyShares(id, this.userId(req));
+    }
+
+    @Post(':id/company-shares')
+    shareWithCompany(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
+        return this.projectsService.shareWithCompany(id, body, this.userId(req));
+    }
+
+    @Patch(':id/company-shares/:shareId')
+    updateCompanyShare(@Param('id') id: string, @Param('shareId') shareId: string, @Body() body: any, @Req() req?: any) {
+        return this.projectsService.updateCompanyShare(id, shareId, body, this.userId(req));
+    }
+
     @Patch(':id')
     update(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
         return this.projectsService.update(id, body, this.userId(req));

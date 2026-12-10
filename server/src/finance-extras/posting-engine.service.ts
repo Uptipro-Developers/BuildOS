@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NumberingService } from '../numbering/numbering.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /** A single side of a posting. Exactly one of debit/credit carries the amount. */
 export interface PostingLine {
@@ -83,7 +84,12 @@ export class PostingEngineService {
     constructor(
         private prisma: PrismaService,
         private numbering: NumberingService,
+        private tenancy: TenancyService,
     ) { }
+
+    private companyId() {
+        return this.tenancy.currentCompanyId() || 'company_default';
+    }
 
     /**
      * Validates a set of lines as a double entry.
@@ -185,7 +191,7 @@ export class PostingEngineService {
         if (codes.length === 0) return;
 
         const accounts = await tx.chartAccount.findMany({
-            where: { code: { in: codes } },
+            where: { companyId: this.companyId(), code: { in: codes } },
             select: { id: true, code: true, type: true },
         });
         const known = new Map(accounts.map((a) => [a.code, a]));
@@ -235,6 +241,7 @@ export class PostingEngineService {
         return this.prisma.$transaction(async (tx) => {
             const entry = await tx.journalEntry.create({
                 data: {
+                    companyId: this.companyId(),
                     reference,
                     date: when,
                     description: String(input.description ?? '').trim() || 'Posting',
@@ -272,8 +279,8 @@ export class PostingEngineService {
      * hold up.
      */
     async postDraft(id: string, postedBy?: string, date?: string): Promise<any> {
-        const entry = await this.prisma.journalEntry.findUniqueOrThrow({
-            where: { id },
+        const entry = await this.prisma.journalEntry.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { lines: true },
         });
         if (entry.status === 'Posted') {
@@ -315,8 +322,8 @@ export class PostingEngineService {
      * to nil without ever rewriting history.
      */
     async reverse(id: string, body: { date?: string; createdBy?: string } = {}): Promise<any> {
-        const original = await this.prisma.journalEntry.findUniqueOrThrow({
-            where: { id },
+        const original = await this.prisma.journalEntry.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { lines: true },
         });
 
@@ -350,6 +357,7 @@ export class PostingEngineService {
             });
             const created = await tx.journalEntry.create({
                 data: {
+                    companyId: this.companyId(),
                     reference,
                     date: when,
                     description: `Reversal of ${original.reference} — ${original.description}`,
@@ -377,8 +385,8 @@ export class PostingEngineService {
         }, TX_OPTIONS);
 
         return {
-            original: await this.prisma.journalEntry.findUnique({
-                where: { id },
+            original: await this.prisma.journalEntry.findFirst({
+                where: { id, companyId: this.companyId() },
                 include: { lines: true },
             }),
             reversal,
@@ -396,9 +404,12 @@ export class PostingEngineService {
      */
     async recomputeBalances(): Promise<{ accounts: number; adjusted: number }> {
         const [accounts, entries] = await Promise.all([
-            this.prisma.chartAccount.findMany({ select: { id: true, code: true, type: true, balance: true } }),
+            this.prisma.chartAccount.findMany({
+                where: { companyId: this.companyId() },
+                select: { id: true, code: true, type: true, balance: true },
+            }),
             this.prisma.journalEntry.findMany({
-                where: { status: 'Posted' },
+                where: { companyId: this.companyId(), status: 'Posted' },
                 select: { lines: { select: { accountCode: true, debit: true, credit: true } } },
             }),
         ]);
@@ -438,7 +449,7 @@ export class PostingEngineService {
         amounts: Record<string, number>,
     ): Promise<PostingLine[]> {
         const row = await this.prisma.systemSetting.findUnique({
-            where: { key: 'finance-process-mappings' },
+            where: { key: this.tenancy.settingsKey('finance-process-mappings') },
         });
         const mappings: any[] = Array.isArray(row?.value) ? (row!.value as any[]) : [];
 

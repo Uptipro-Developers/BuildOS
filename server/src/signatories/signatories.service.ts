@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSignatoryDto, UpdateSignatoryDto } from './signatories.dto';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 // `signature` is what lets a PO preview render the signatory's actual
 // signature image instead of a blank line — see PurchaseOrderPaper.
@@ -9,24 +10,35 @@ const USER_SELECT = { id: true, name: true, email: true, department: true, role:
 
 @Injectable()
 export class SignatoriesService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) { }
+
+    private companyId() {
+        return this.tenancy.currentCompanyId() || 'company_default';
+    }
 
     findAll() {
         return this.prisma.signatory.findMany({
+            where: { companyId: this.companyId() },
             include: { user: { select: USER_SELECT } },
             orderBy: { createdAt: 'asc' },
         });
     }
 
     private async assertExists(id: string) {
-        const existing = await this.prisma.signatory.findUnique({ where: { id }, select: { id: true } });
+        const existing = await this.prisma.signatory.findFirst({
+            where: { id, companyId: this.companyId() },
+            select: { id: true },
+        });
         if (!existing) throw new NotFoundException(`Signatory "${id}" not found.`);
     }
 
     /** A `userId` that doesn't resolve to a real user would otherwise surface
      * as a raw Prisma foreign-key error instead of a clean 400. */
     private async assertUserExists(userId: string) {
-        const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+        const user = await this.prisma.user.findFirst({
+            where: { id: userId, companyId: this.companyId() },
+            select: { id: true },
+        });
         if (!user) throw new BadRequestException(`No user found with id "${userId}".`);
     }
 
@@ -35,6 +47,7 @@ export class SignatoriesService {
         try {
             return await this.prisma.signatory.create({
                 data: {
+                    companyId: this.companyId(),
                     department: data.department,
                     role: data.role,
                     userId: data.userId,

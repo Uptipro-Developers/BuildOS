@@ -1,0 +1,2792 @@
+{
+  "generatedAt": "2026-12-10T09:33:13.309Z",
+  "appUrl": "http://localhost:5173",
+  "apiUrl": "http://localhost:3001/api",
+  "tenants": [
+    {
+      "email": "thiscreetapp@gmail.com",
+      "company": {
+        "id": "cmx6ad0420000vp1r21so9j77",
+        "name": "Thiscreetapp",
+        "companyCode": "THISCREETAPP"
+      },
+      "api": [
+        {
+          "route": "/projects",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/tasks",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/construction-tasks",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/daily-reports",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/construction-settings/project-sectors",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/workforce-allocation",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/resource-planning",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/resource-allocations",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/materials",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/stores",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/store-items",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/stock-movements",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/stock-transfers",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/material-requests",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/material-returns",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/store-grns",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/purchase-requests",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/purchase-invoices",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/sent-rfqs",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/received-quotes",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/purchase-orders",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/goods-receipts",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/suppliers",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/employees",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/departments",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/leave-requests",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/attendance",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/payroll-runs",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/expenses",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/income",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/budgets",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/vendors",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/claims",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/admin/users",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/workflows",
+          "status": 404,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/notifications",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/audit-logs",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/reports/generate/hr-summary",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/reports/generate/project-status",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        }
+      ],
+      "ui": [
+        {
+          "route": "/apps",
+          "status": 200,
+          "finalUrl": "/apps",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/partner",
+          "status": 200,
+          "finalUrl": "/apps/partner",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/construction/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/projects",
+          "status": 200,
+          "finalUrl": "/apps/construction/projects",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/schedule",
+          "status": 200,
+          "finalUrl": "/apps/construction/schedule",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/tasks",
+          "status": 200,
+          "finalUrl": "/apps/construction/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/construction/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/daily-reports",
+          "status": 200,
+          "finalUrl": "/apps/construction/daily-reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/attendance",
+          "status": 200,
+          "finalUrl": "/apps/construction/attendance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/boq-bom",
+          "status": 200,
+          "finalUrl": "/apps/construction/boq-bom",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/resources",
+          "status": 200,
+          "finalUrl": "/apps/construction/resources",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/issues",
+          "status": 200,
+          "finalUrl": "/apps/construction/issues",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/change-requests",
+          "status": 200,
+          "finalUrl": "/apps/construction/change-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/delays",
+          "status": 200,
+          "finalUrl": "/apps/construction/delays",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/quality",
+          "status": 200,
+          "finalUrl": "/apps/construction/quality",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/hse",
+          "status": 200,
+          "finalUrl": "/apps/construction/hse",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/documents",
+          "status": 200,
+          "finalUrl": "/apps/construction/documents",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/costs",
+          "status": 200,
+          "finalUrl": "/apps/construction/costs",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/finance",
+          "status": 200,
+          "finalUrl": "/apps/construction/finance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/funding",
+          "status": 200,
+          "finalUrl": "/apps/construction/funding",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/stakeholders",
+          "status": 200,
+          "finalUrl": "/apps/construction/stakeholders",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/reports",
+          "status": 200,
+          "finalUrl": "/apps/construction/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/resource-hub",
+          "status": 200,
+          "finalUrl": "/apps/construction/resource-hub",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/resource-planning",
+          "status": 200,
+          "finalUrl": "/apps/construction/resource-planning",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/approvals",
+          "status": 200,
+          "finalUrl": "/apps/construction/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/settings",
+          "status": 200,
+          "finalUrl": "/apps/construction/settings",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/disbursements",
+          "status": 200,
+          "finalUrl": "/apps/construction/disbursements",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/communications",
+          "status": 200,
+          "finalUrl": "/apps/construction/communications",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/finance/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/chart-of-accounts",
+          "status": 200,
+          "finalUrl": "/apps/finance/chart-of-accounts",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/journal",
+          "status": 200,
+          "finalUrl": "/apps/finance/journal",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/accruals",
+          "status": 200,
+          "finalUrl": "/apps/finance/accruals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/expenses",
+          "status": 200,
+          "finalUrl": "/apps/finance/expenses",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/income",
+          "status": 200,
+          "finalUrl": "/apps/finance/income",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/budget",
+          "status": 200,
+          "finalUrl": "/apps/finance/budget",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/project-estimates",
+          "status": 200,
+          "finalUrl": "/apps/finance/project-estimates",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/payments",
+          "status": 200,
+          "finalUrl": "/apps/finance/payments",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/payroll",
+          "status": 200,
+          "finalUrl": "/apps/finance/payroll",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/claims",
+          "status": 200,
+          "finalUrl": "/apps/finance/claims",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/approvals",
+          "status": 200,
+          "finalUrl": "/apps/finance/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/general-ledger",
+          "status": 200,
+          "finalUrl": "/apps/finance/general-ledger",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/ledger",
+          "status": 200,
+          "finalUrl": "/apps/finance/ledger",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/reports",
+          "status": 200,
+          "finalUrl": "/apps/finance/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/config",
+          "status": 200,
+          "finalUrl": "/apps/finance/config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/tasks",
+          "status": 200,
+          "finalUrl": "/apps/finance/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/finance/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/process-mapping",
+          "status": 200,
+          "finalUrl": "/apps/finance/process-mapping",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/purchase-invoice",
+          "status": 200,
+          "finalUrl": "/apps/finance/purchase-invoice",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/budget-tracking",
+          "status": 200,
+          "finalUrl": "/apps/finance/budget-tracking",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/expenses-list",
+          "status": 200,
+          "finalUrl": "/apps/finance/expenses-list",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/scheduled-posting",
+          "status": 200,
+          "finalUrl": "/apps/finance/scheduled-posting",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/transactions",
+          "status": 200,
+          "finalUrl": "/apps/finance/transactions",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/year-end-close",
+          "status": 200,
+          "finalUrl": "/apps/finance/year-end-close",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/fiscal-years",
+          "status": 200,
+          "finalUrl": "/apps/finance/fiscal-years",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/procurement/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/inventory",
+          "status": 200,
+          "finalUrl": "/apps/procurement/inventory",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/stock-levels",
+          "status": 200,
+          "finalUrl": "/apps/procurement/stock-levels",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/stock-movement",
+          "status": 200,
+          "finalUrl": "/apps/procurement/stock-movement",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/material-requests",
+          "status": 200,
+          "finalUrl": "/apps/procurement/material-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/purchase-requests",
+          "status": 200,
+          "finalUrl": "/apps/procurement/purchase-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/purchase-orders",
+          "status": 200,
+          "finalUrl": "/apps/procurement/purchase-orders",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/goods-receipt",
+          "status": 200,
+          "finalUrl": "/apps/procurement/goods-receipt",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/suppliers",
+          "status": 200,
+          "finalUrl": "/apps/procurement/suppliers",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/approvals",
+          "status": 200,
+          "finalUrl": "/apps/procurement/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/reports",
+          "status": 200,
+          "finalUrl": "/apps/procurement/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/tasks",
+          "status": 200,
+          "finalUrl": "/apps/procurement/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/procurement/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/sent-requests",
+          "status": 200,
+          "finalUrl": "/apps/procurement/sent-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/received-quotes",
+          "status": 200,
+          "finalUrl": "/apps/procurement/received-quotes",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/supplier-compliance",
+          "status": 200,
+          "finalUrl": "/apps/procurement/supplier-compliance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/config",
+          "status": 200,
+          "finalUrl": "/apps/procurement/config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/hr/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/employees",
+          "status": 200,
+          "finalUrl": "/apps/hr/employees",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/departments",
+          "status": 200,
+          "finalUrl": "/apps/hr/departments",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/org-structure",
+          "status": 200,
+          "finalUrl": "/apps/hr/org-structure",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/hr-roles",
+          "status": 200,
+          "finalUrl": "/apps/hr/hr-roles",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/attendance",
+          "status": 200,
+          "finalUrl": "/apps/hr/attendance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/attendance-logs",
+          "status": 200,
+          "finalUrl": "/apps/hr/attendance-logs",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/payroll",
+          "status": 200,
+          "finalUrl": "/apps/hr/payroll",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/salary-structure",
+          "status": 200,
+          "finalUrl": "/apps/hr/salary-structure",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/payroll-processing",
+          "status": 200,
+          "finalUrl": "/apps/hr/payroll-processing",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/workforce",
+          "status": 200,
+          "finalUrl": "/apps/hr/workforce",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/reports",
+          "status": 200,
+          "finalUrl": "/apps/hr/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/leave-requests",
+          "status": 200,
+          "finalUrl": "/apps/hr/leave-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/leave-balances",
+          "status": 200,
+          "finalUrl": "/apps/hr/leave-balances",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/hr-general-setup",
+          "status": 200,
+          "finalUrl": "/apps/hr/hr-general-setup",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/payroll-periods",
+          "status": 200,
+          "finalUrl": "/apps/hr/payroll-periods",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/bank-names",
+          "status": 200,
+          "finalUrl": "/apps/hr/bank-names",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/leave-type-setup",
+          "status": 200,
+          "finalUrl": "/apps/hr/leave-type-setup",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/claim-type-setup",
+          "status": 200,
+          "finalUrl": "/apps/hr/claim-type-setup",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/base-calendar",
+          "status": 200,
+          "finalUrl": "/apps/hr/base-calendar",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/settings",
+          "status": 200,
+          "finalUrl": "/apps/hr/settings",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/approvals",
+          "status": 200,
+          "finalUrl": "/apps/hr/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/hr-tasks",
+          "status": 200,
+          "finalUrl": "/apps/hr/hr-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/hr/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/ess/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/requests",
+          "status": 200,
+          "finalUrl": "/apps/ess/requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/submit",
+          "status": 200,
+          "finalUrl": "/apps/ess/submit",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/projects",
+          "status": 200,
+          "finalUrl": "/apps/ess/projects",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/profile",
+          "status": 200,
+          "finalUrl": "/apps/ess/profile",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/activity",
+          "status": 200,
+          "finalUrl": "/apps/ess/activity",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/tasks",
+          "status": 200,
+          "finalUrl": "/apps/ess/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/approvals",
+          "status": 200,
+          "finalUrl": "/apps/ess/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/payslips",
+          "status": 200,
+          "finalUrl": "/apps/ess/payslips",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/attendance",
+          "status": 200,
+          "finalUrl": "/apps/ess/attendance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/appraisals",
+          "status": 200,
+          "finalUrl": "/apps/ess/appraisals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/log-issues",
+          "status": 200,
+          "finalUrl": "/apps/ess/log-issues",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/admin/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/users",
+          "status": 200,
+          "finalUrl": "/apps/admin/users",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/roles",
+          "status": 200,
+          "finalUrl": "/apps/admin/roles",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/user-permissions",
+          "status": 200,
+          "finalUrl": "/apps/admin/user-permissions",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/company-profile",
+          "status": 200,
+          "finalUrl": "/apps/admin/company-profile",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/board-of-directors",
+          "status": 200,
+          "finalUrl": "/apps/admin/board-of-directors",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/general-settings",
+          "status": 200,
+          "finalUrl": "/apps/admin/general-settings",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/units",
+          "status": 200,
+          "finalUrl": "/apps/admin/units",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/project-config",
+          "status": 200,
+          "finalUrl": "/apps/admin/project-config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/report-builder",
+          "status": 200,
+          "finalUrl": "/apps/admin/report-builder",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/report-automation",
+          "status": 200,
+          "finalUrl": "/apps/admin/report-automation",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/notifications",
+          "status": 200,
+          "finalUrl": "/apps/admin/notifications",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/audit-logs",
+          "status": 200,
+          "finalUrl": "/apps/admin/audit-logs",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/integrations",
+          "status": 200,
+          "finalUrl": "/apps/admin/integrations",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/approvals",
+          "status": 200,
+          "finalUrl": "/apps/admin/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/email-config",
+          "status": 200,
+          "finalUrl": "/apps/admin/email-config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/issue-types",
+          "status": 200,
+          "finalUrl": "/apps/admin/issue-types",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/change-categories",
+          "status": 200,
+          "finalUrl": "/apps/admin/change-categories",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/financial-config",
+          "status": 200,
+          "finalUrl": "/apps/admin/financial-config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/changelog",
+          "status": 200,
+          "finalUrl": "/apps/admin/changelog",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/storefront/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/all-materials",
+          "status": 200,
+          "finalUrl": "/apps/storefront/all-materials",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/general-store",
+          "status": 200,
+          "finalUrl": "/apps/storefront/general-store",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/project-stores",
+          "status": 200,
+          "finalUrl": "/apps/storefront/project-stores",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/stock-movement",
+          "status": 200,
+          "finalUrl": "/apps/storefront/stock-movement",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/incoming-requests",
+          "status": 200,
+          "finalUrl": "/apps/storefront/incoming-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/stock-transfers",
+          "status": 200,
+          "finalUrl": "/apps/storefront/stock-transfers",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/returns",
+          "status": 200,
+          "finalUrl": "/apps/storefront/returns",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/approvals",
+          "status": 200,
+          "finalUrl": "/apps/storefront/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/reports",
+          "status": 200,
+          "finalUrl": "/apps/storefront/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/tasks",
+          "status": 200,
+          "finalUrl": "/apps/storefront/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/storefront/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/config",
+          "status": 200,
+          "finalUrl": "/apps/storefront/config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        }
+      ],
+      "direct": [
+        {
+          "type": "projects",
+          "id": "cmr8zqa790007t3uk2b9ikj01",
+          "status": 403,
+          "unsafe": false
+        },
+        {
+          "type": "materials",
+          "id": "cmr2fez2v000efmf35wam3365",
+          "status": 404,
+          "unsafe": false
+        },
+        {
+          "type": "stores",
+          "id": "cmql9hozt001v2nvez88eu30r",
+          "status": 404,
+          "unsafe": false
+        },
+        {
+          "type": "purchase-requests",
+          "id": "cmsja7xz5003mg7qm8lay7b2e",
+          "status": 404,
+          "unsafe": false
+        },
+        {
+          "type": "purchase-orders",
+          "id": "cmsk9wnyi0001mo07i9nlkbcu",
+          "status": 404,
+          "unsafe": false
+        },
+        {
+          "type": "employees",
+          "id": "cmrlqg8i20001nru22715v2hh",
+          "status": 404,
+          "unsafe": false
+        },
+        {
+          "type": "departments",
+          "id": "cmqyz0sou000buo2x12d7sfcm",
+          "status": 404,
+          "unsafe": false
+        }
+      ]
+    },
+    {
+      "email": "admin@buildos.ng",
+      "company": {
+        "id": "company_default",
+        "name": "Taiwo and Sons Group of Companies",
+        "companyCode": "CMP-0001"
+      },
+      "api": [
+        {
+          "route": "/projects",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/tasks",
+          "status": 429,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/construction-tasks",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/daily-reports",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/construction-settings/project-sectors",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/workforce-allocation",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/resource-planning",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/resource-allocations",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/materials",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/stores",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/store-items",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/stock-movements",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/stock-transfers",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/material-requests",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/material-returns",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/store-grns",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/purchase-requests",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/purchase-invoices",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/sent-rfqs",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/received-quotes",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/purchase-orders",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/goods-receipts",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/suppliers",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/employees",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/departments",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/leave-requests",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/attendance",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/payroll-runs",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/expenses",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/income",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/budgets",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/vendors",
+          "status": 429,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/claims",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/admin/users",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/workflows",
+          "status": 404,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/notifications",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/audit-logs",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/reports/generate/hr-summary",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        },
+        {
+          "route": "/reports/generate/project-status",
+          "status": 200,
+          "leaked": [],
+          "serverError": false
+        }
+      ],
+      "ui": [
+        {
+          "route": "/apps",
+          "status": 200,
+          "finalUrl": "/apps",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/partner",
+          "status": 200,
+          "finalUrl": "/apps/partner",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/construction/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/projects",
+          "status": 200,
+          "finalUrl": "/apps/construction/projects",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/schedule",
+          "status": 200,
+          "finalUrl": "/apps/construction/schedule",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/tasks",
+          "status": 200,
+          "finalUrl": "/apps/construction/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/construction/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/daily-reports",
+          "status": 200,
+          "finalUrl": "/apps/construction/daily-reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/attendance",
+          "status": 200,
+          "finalUrl": "/apps/construction/attendance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/boq-bom",
+          "status": 200,
+          "finalUrl": "/apps/construction/boq-bom",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/resources",
+          "status": 200,
+          "finalUrl": "/apps/construction/resources",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/issues",
+          "status": 200,
+          "finalUrl": "/apps/construction/issues",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/change-requests",
+          "status": 200,
+          "finalUrl": "/apps/construction/change-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/delays",
+          "status": 200,
+          "finalUrl": "/apps/construction/delays",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/quality",
+          "status": 200,
+          "finalUrl": "/apps/construction/quality",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/hse",
+          "status": 200,
+          "finalUrl": "/apps/construction/hse",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/documents",
+          "status": 200,
+          "finalUrl": "/apps/construction/documents",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/costs",
+          "status": 200,
+          "finalUrl": "/apps/construction/costs",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/finance",
+          "status": 200,
+          "finalUrl": "/apps/construction/finance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/funding",
+          "status": 200,
+          "finalUrl": "/apps/construction/funding",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/stakeholders",
+          "status": 200,
+          "finalUrl": "/apps/construction/stakeholders",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/reports",
+          "status": 200,
+          "finalUrl": "/apps/construction/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/resource-hub",
+          "status": 200,
+          "finalUrl": "/apps/construction/resource-hub",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/resource-planning",
+          "status": 200,
+          "finalUrl": "/apps/construction/resource-planning",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/approvals",
+          "status": 200,
+          "finalUrl": "/apps/construction/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/settings",
+          "status": 200,
+          "finalUrl": "/apps/construction/settings",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/disbursements",
+          "status": 200,
+          "finalUrl": "/apps/construction/disbursements",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/construction/communications",
+          "status": 200,
+          "finalUrl": "/apps/construction/communications",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/finance/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/chart-of-accounts",
+          "status": 200,
+          "finalUrl": "/apps/finance/chart-of-accounts",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/journal",
+          "status": 200,
+          "finalUrl": "/apps/finance/journal",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/accruals",
+          "status": 200,
+          "finalUrl": "/apps/finance/accruals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/expenses",
+          "status": 200,
+          "finalUrl": "/apps/finance/expenses",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/income",
+          "status": 200,
+          "finalUrl": "/apps/finance/income",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/budget",
+          "status": 200,
+          "finalUrl": "/apps/finance/budget",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/project-estimates",
+          "status": 200,
+          "finalUrl": "/apps/finance/project-estimates",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/payments",
+          "status": 200,
+          "finalUrl": "/apps/finance/payments",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/payroll",
+          "status": 200,
+          "finalUrl": "/apps/finance/payroll",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/claims",
+          "status": 200,
+          "finalUrl": "/apps/finance/claims",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/approvals",
+          "status": 200,
+          "finalUrl": "/apps/finance/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/general-ledger",
+          "status": 200,
+          "finalUrl": "/apps/finance/general-ledger",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/ledger",
+          "status": 200,
+          "finalUrl": "/apps/finance/ledger",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/reports",
+          "status": 200,
+          "finalUrl": "/apps/finance/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/config",
+          "status": 200,
+          "finalUrl": "/apps/finance/config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/tasks",
+          "status": 200,
+          "finalUrl": "/apps/finance/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/finance/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/process-mapping",
+          "status": 200,
+          "finalUrl": "/apps/finance/process-mapping",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/purchase-invoice",
+          "status": 200,
+          "finalUrl": "/apps/finance/purchase-invoice",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/budget-tracking",
+          "status": 200,
+          "finalUrl": "/apps/finance/budget-tracking",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/expenses-list",
+          "status": 200,
+          "finalUrl": "/apps/finance/expenses-list",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/scheduled-posting",
+          "status": 200,
+          "finalUrl": "/apps/finance/scheduled-posting",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/transactions",
+          "status": 200,
+          "finalUrl": "/apps/finance/transactions",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/year-end-close",
+          "status": 200,
+          "finalUrl": "/apps/finance/year-end-close",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/finance/fiscal-years",
+          "status": 200,
+          "finalUrl": "/apps/finance/fiscal-years",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/procurement/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/inventory",
+          "status": 200,
+          "finalUrl": "/apps/procurement/inventory",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/stock-levels",
+          "status": 200,
+          "finalUrl": "/apps/procurement/stock-levels",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/stock-movement",
+          "status": 200,
+          "finalUrl": "/apps/procurement/stock-movement",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/material-requests",
+          "status": 200,
+          "finalUrl": "/apps/procurement/material-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/purchase-requests",
+          "status": 200,
+          "finalUrl": "/apps/procurement/purchase-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/purchase-orders",
+          "status": 200,
+          "finalUrl": "/apps/procurement/purchase-orders",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/goods-receipt",
+          "status": 200,
+          "finalUrl": "/apps/procurement/goods-receipt",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/suppliers",
+          "status": 200,
+          "finalUrl": "/apps/procurement/suppliers",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/approvals",
+          "status": 200,
+          "finalUrl": "/apps/procurement/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/reports",
+          "status": 200,
+          "finalUrl": "/apps/procurement/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/tasks",
+          "status": 200,
+          "finalUrl": "/apps/procurement/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/procurement/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/sent-requests",
+          "status": 200,
+          "finalUrl": "/apps/procurement/sent-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/received-quotes",
+          "status": 200,
+          "finalUrl": "/apps/procurement/received-quotes",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/supplier-compliance",
+          "status": 200,
+          "finalUrl": "/apps/procurement/supplier-compliance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/procurement/config",
+          "status": 200,
+          "finalUrl": "/apps/procurement/config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/hr/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/employees",
+          "status": 200,
+          "finalUrl": "/apps/hr/employees",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/departments",
+          "status": 200,
+          "finalUrl": "/apps/hr/departments",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/org-structure",
+          "status": 200,
+          "finalUrl": "/apps/hr/org-structure",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/hr-roles",
+          "status": 200,
+          "finalUrl": "/apps/hr/hr-roles",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/attendance",
+          "status": 200,
+          "finalUrl": "/apps/hr/attendance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/attendance-logs",
+          "status": 200,
+          "finalUrl": "/apps/hr/attendance-logs",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/payroll",
+          "status": 200,
+          "finalUrl": "/apps/hr/payroll",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/salary-structure",
+          "status": 200,
+          "finalUrl": "/apps/hr/salary-structure",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/payroll-processing",
+          "status": 200,
+          "finalUrl": "/apps/hr/payroll-processing",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/workforce",
+          "status": 200,
+          "finalUrl": "/apps/hr/workforce",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/reports",
+          "status": 200,
+          "finalUrl": "/apps/hr/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/leave-requests",
+          "status": 200,
+          "finalUrl": "/apps/hr/leave-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/leave-balances",
+          "status": 200,
+          "finalUrl": "/apps/hr/leave-balances",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/hr-general-setup",
+          "status": 200,
+          "finalUrl": "/apps/hr/hr-general-setup",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/payroll-periods",
+          "status": 200,
+          "finalUrl": "/apps/hr/payroll-periods",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/bank-names",
+          "status": 200,
+          "finalUrl": "/apps/hr/bank-names",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/leave-type-setup",
+          "status": 200,
+          "finalUrl": "/apps/hr/leave-type-setup",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/claim-type-setup",
+          "status": 200,
+          "finalUrl": "/apps/hr/claim-type-setup",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/base-calendar",
+          "status": 200,
+          "finalUrl": "/apps/hr/base-calendar",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/settings",
+          "status": 200,
+          "finalUrl": "/apps/hr/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/approvals",
+          "status": 200,
+          "finalUrl": "/apps/hr/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/hr-tasks",
+          "status": 200,
+          "finalUrl": "/apps/hr/hr-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/hr/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/hr/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/ess/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/requests",
+          "status": 200,
+          "finalUrl": "/apps/ess/requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/submit",
+          "status": 200,
+          "finalUrl": "/apps/ess/submit",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/projects",
+          "status": 200,
+          "finalUrl": "/apps/ess/projects",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/profile",
+          "status": 200,
+          "finalUrl": "/apps/ess/profile",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/activity",
+          "status": 200,
+          "finalUrl": "/apps/ess/activity",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/tasks",
+          "status": 200,
+          "finalUrl": "/apps/ess/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/approvals",
+          "status": 200,
+          "finalUrl": "/apps/ess/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/payslips",
+          "status": 200,
+          "finalUrl": "/apps/ess/payslips",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/attendance",
+          "status": 200,
+          "finalUrl": "/apps/ess/attendance",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/appraisals",
+          "status": 200,
+          "finalUrl": "/apps/ess/appraisals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/ess/log-issues",
+          "status": 200,
+          "finalUrl": "/apps/ess/log-issues",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/admin/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/users",
+          "status": 200,
+          "finalUrl": "/apps/admin/users",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/roles",
+          "status": 200,
+          "finalUrl": "/apps/admin/roles",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/user-permissions",
+          "status": 200,
+          "finalUrl": "/apps/admin/user-permissions",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/company-profile",
+          "status": 200,
+          "finalUrl": "/apps/admin/company-profile",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/board-of-directors",
+          "status": 200,
+          "finalUrl": "/apps/admin/board-of-directors",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/general-settings",
+          "status": 200,
+          "finalUrl": "/apps/admin/general-settings",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/units",
+          "status": 200,
+          "finalUrl": "/apps/admin/units",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/project-config",
+          "status": 200,
+          "finalUrl": "/apps/admin/project-config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/report-builder",
+          "status": 200,
+          "finalUrl": "/apps/admin/report-builder",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/report-automation",
+          "status": 200,
+          "finalUrl": "/apps/admin/report-automation",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/notifications",
+          "status": 200,
+          "finalUrl": "/apps/admin/notifications",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/audit-logs",
+          "status": 200,
+          "finalUrl": "/apps/admin/audit-logs",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/integrations",
+          "status": 200,
+          "finalUrl": "/apps/admin/integrations",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/approvals",
+          "status": 200,
+          "finalUrl": "/apps/admin/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/email-config",
+          "status": 200,
+          "finalUrl": "/apps/admin/email-config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/issue-types",
+          "status": 200,
+          "finalUrl": "/apps/admin/issue-types",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/change-categories",
+          "status": 200,
+          "finalUrl": "/apps/admin/change-categories",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/financial-config",
+          "status": 200,
+          "finalUrl": "/apps/admin/financial-config",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/admin/changelog",
+          "status": 200,
+          "finalUrl": "/apps/admin/changelog",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/dashboard",
+          "status": 200,
+          "finalUrl": "/apps/storefront/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/all-materials",
+          "status": 200,
+          "finalUrl": "/apps/storefront/all-materials",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/general-store",
+          "status": 200,
+          "finalUrl": "/apps/storefront/general-store",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/project-stores",
+          "status": 200,
+          "finalUrl": "/apps/storefront/project-stores",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/stock-movement",
+          "status": 200,
+          "finalUrl": "/apps/storefront/stock-movement",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/incoming-requests",
+          "status": 200,
+          "finalUrl": "/apps/storefront/incoming-requests",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/stock-transfers",
+          "status": 200,
+          "finalUrl": "/apps/storefront/stock-transfers",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/returns",
+          "status": 200,
+          "finalUrl": "/apps/storefront/returns",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/approvals",
+          "status": 200,
+          "finalUrl": "/apps/storefront/approvals",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/reports",
+          "status": 200,
+          "finalUrl": "/apps/storefront/reports",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/tasks",
+          "status": 200,
+          "finalUrl": "/apps/storefront/tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/my-tasks",
+          "status": 200,
+          "finalUrl": "/apps/storefront/my-tasks",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        },
+        {
+          "route": "/apps/storefront/config",
+          "status": 200,
+          "finalUrl": "/apps/storefront/dashboard",
+          "leaked": [],
+          "errors": [],
+          "badResponses": []
+        }
+      ],
+      "direct": []
+    }
+  ],
+  "summary": {
+    "tenantCount": 2,
+    "uiRoutesPerTenant": 140,
+    "apiRoutesPerTenant": 39,
+    "directIdProbes": 7,
+    "failures": 0
+  },
+  "failures": []
+}

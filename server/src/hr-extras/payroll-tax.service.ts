@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { HrSetupService } from './hr-setup.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 interface TaxCalculation {
   grossPay: number;
@@ -22,6 +23,7 @@ export class PayrollTaxService {
   constructor(
     private prisma: PrismaService,
     private hrSetup: HrSetupService,
+    private tenancy: TenancyService,
   ) {}
 
   /**
@@ -167,10 +169,11 @@ export class PayrollTaxService {
    * Get tax configuration from database
    */
   async getTaxConfig(name?: string) {
+    const companyId = this.tenancy.currentCompanyId() || 'company_default';
     if (name) {
-      return this.prisma.taxConfig.findFirst({ where: { name } });
+      return this.prisma.taxConfig.findFirst({ where: { companyId, name } });
     }
-    return this.prisma.taxConfig.findMany();
+    return this.prisma.taxConfig.findMany({ where: { companyId } });
   }
 
   /**
