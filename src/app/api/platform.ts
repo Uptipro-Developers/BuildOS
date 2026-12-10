@@ -1,0 +1,5 @@
+import { API_BASE_URL } from '../utils/apiConfig';
+const tokenKey = 'buildos_platform_token';
+export const platformToken = { get: () => localStorage.getItem(tokenKey), set: (v:string) => localStorage.setItem(tokenKey,v), clear: () => localStorage.removeItem(tokenKey) };
+export async function platformFetch<T>(path:string, options?:RequestInit):Promise<T>{ const res=await fetch(`${API_BASE_URL}/platform${path}`,{...options,headers:{'Content-Type':'application/json',...(platformToken.get()?{Authorization:`Bearer ${platformToken.get()}`}:{ }),...options?.headers}}); if(!res.ok){const data=await res.json().catch(()=>null);throw new Error(data?.message||'Platform request failed');} return res.json(); }
+export type PlatformCompany={id:string;companyCode:string;name:string;email?:string;phone?:string;address?:string;status:string;subscriptionStatus:string;users:Array<{id:string;name:string;email:string;status:string;role?:string;companyRole?:string}>;ownedProjects?:Array<{id:string;name:string;client:string;status:string;progress:number;budget:number}>;_count:{users:number;ownedProjects:number;receivedShares:number}};

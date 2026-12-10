@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PermissionsService } from '../permissions/permissions.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /**
  * Which catalog process governs each entity a workflow can route.
@@ -48,6 +49,7 @@ export class WorkflowEngineService {
   constructor(
     private prisma: PrismaService,
     private permissions: PermissionsService,
+    private tenancy: TenancyService,
   ) {}
 
   /**
@@ -76,6 +78,7 @@ export class WorkflowEngineService {
     initiatedBy: string,
     context?: any,
   ) {
+    const companyId = await this.tenancy.companyIdForUser(initiatedBy);
     const workflow = await this.prisma.approvalWorkflow.findUnique({
       where: { id: workflowId },
       include: { nodes: { orderBy: { sequence: 'asc' } } },
@@ -84,11 +87,13 @@ export class WorkflowEngineService {
     if (!workflow) {
       throw new NotFoundException(`Workflow ${workflowId} not found`);
     }
+    if (workflow.companyId !== companyId) throw new ForbiddenException('This workflow belongs to another company');
 
     // Create workflow instance
     const instance = await this.prisma.workflowInstance.create({
       data: {
         workflowId,
+        companyId,
         entityType,
         entityId,
         initiatedBy,
@@ -101,7 +106,7 @@ export class WorkflowEngineService {
     // Create first approval request
     if (workflow.nodes.length > 0) {
       const firstNode = workflow.nodes[0];
-      await this.createApprovalRequest(instance.id, firstNode, initiatedBy, context);
+      await this.createApprovalRequest(instance.id, firstNode, initiatedBy, context, companyId);
     }
 
     return instance;
@@ -110,9 +115,10 @@ export class WorkflowEngineService {
   /**
    * Get workflow instance
    */
-  async getWorkflowInstance(instanceId: string) {
-    const instance = await this.prisma.workflowInstance.findUnique({
-      where: { id: instanceId },
+  async getWorkflowInstance(instanceId: string, userId: string) {
+    const companyId = await this.tenancy.companyIdForUser(userId);
+    const instance = await this.prisma.workflowInstance.findFirst({
+      where: { id: instanceId, companyId },
       include: { approvalRequests: { orderBy: { nodeSequence: 'asc' } } },
     });
 
@@ -130,10 +136,12 @@ export class WorkflowEngineService {
    * Get pending approvals for user
    */
   async getPendingApprovals(approverId: string, limit = 20, skip = 0) {
+    const companyId = await this.tenancy.companyIdForUser(approverId);
     const [requests, total] = await Promise.all([
       this.prisma.approvalRequest.findMany({
         where: {
           approverId,
+          companyId,
           status: 'pending',
         },
         include: { workflowInstance: true },
@@ -142,7 +150,7 @@ export class WorkflowEngineService {
         skip,
       }),
       this.prisma.approvalRequest.count({
-        where: { approverId, status: 'pending' },
+        where: { approverId, companyId, status: 'pending' },
       }),
     ]);
 
@@ -167,6 +175,11 @@ export class WorkflowEngineService {
 
     if (!approvalRequest) {
       throw new NotFoundException(`Approval request ${approvalRequestId} not found`);
+    }
+
+    const companyId = await this.tenancy.companyIdForUser(approverId);
+    if (approvalRequest.companyId !== companyId) {
+      throw new ForbiddenException('This approval belongs to another company');
     }
 
     if (approvalRequest.status !== 'pending') {
@@ -198,7 +211,7 @@ export class WorkflowEngineService {
     if (nextNode) {
       // Create approval request for next node
       const instance = approvalRequest.workflowInstance;
-      await this.createApprovalRequest(instance.id, nextNode, approverId, {});
+      await this.createApprovalRequest(instance.id, nextNode, approverId, {}, companyId);
 
       // Update instance current node
       await this.prisma.workflowInstance.update({
@@ -231,6 +244,12 @@ export class WorkflowEngineService {
 
     if (!approvalRequest) {
       throw new NotFoundException(`Approval request ${approvalRequestId} not found`);
+    }
+
+
+    const companyId = await this.tenancy.companyIdForUser(approverId);
+    if (approvalRequest.companyId !== companyId) {
+      throw new ForbiddenException('This approval belongs to another company');
     }
 
     // Rejecting is the same authority as approving.
@@ -275,6 +294,16 @@ export class WorkflowEngineService {
       throw new NotFoundException(`Approval request ${approvalRequestId} not found`);
     }
 
+
+    const companyId = await this.tenancy.companyIdForUser(delegatedFrom);
+    if (approvalRequest.companyId !== companyId) {
+      throw new ForbiddenException('This approval belongs to another company');
+    }
+    const delegateCompanyId = await this.tenancy.companyIdForUser(delegateTo);
+    if (delegateCompanyId !== companyId) {
+      throw new BadRequestException('Approvals can only be delegated within your company');
+    }
+
     return this.prisma.approvalRequest.update({
       where: { id: approvalRequestId },
       data: {
@@ -288,7 +317,7 @@ export class WorkflowEngineService {
   /**
    * Handle node escalation
    */
-  async handleEscalation(approvalRequestId: string, escalatedTo: string) {
+  async handleEscalation(approvalRequestId: string, escalatedTo: string, actingUserId: string) {
     const approvalRequest = await this.prisma.approvalRequest.findUnique({
       where: { id: approvalRequestId },
       include: { workflowInstance: { include: { approvalWorkflow: { include: { nodes: true } } } } },
@@ -296,6 +325,16 @@ export class WorkflowEngineService {
 
     if (!approvalRequest) {
       throw new NotFoundException(`Approval request ${approvalRequestId} not found`);
+    }
+
+
+    const companyId = await this.tenancy.companyIdForUser(actingUserId);
+    if (approvalRequest.companyId !== companyId) {
+      throw new ForbiddenException('This approval belongs to another company');
+    }
+    const escalatedCompanyId = await this.tenancy.companyIdForUser(escalatedTo);
+    if (escalatedCompanyId !== companyId) {
+      throw new BadRequestException('Approvals can only be escalated within your company');
     }
 
     // Mark current as pending escalation
@@ -313,6 +352,7 @@ export class WorkflowEngineService {
       return this.prisma.approvalRequest.create({
         data: {
           workflowInstanceId: approvalRequest.workflowInstanceId,
+          companyId,
           nodeSequence: node.sequence,
           approverId: escalatedTo,
           status: 'pending',
@@ -325,23 +365,29 @@ export class WorkflowEngineService {
   /**
    * Get workflow statistics
    */
-  async getWorkflowStats(workflowId: string) {
+  async getWorkflowStats(workflowId: string, userId: string) {
+    const companyId = await this.tenancy.companyIdForUser(userId);
+    const workflow = await this.prisma.approvalWorkflow.findFirst({
+      where: { id: workflowId, companyId },
+      select: { id: true },
+    });
+    if (!workflow) throw new NotFoundException(`Workflow ${workflowId} not found`);
     const [total, completed, rejected, inProgress] = await Promise.all([
-      this.prisma.workflowInstance.count({ where: { workflowId } }),
+      this.prisma.workflowInstance.count({ where: { workflowId, companyId } }),
       this.prisma.workflowInstance.count({
-        where: { workflowId, status: 'completed' },
+        where: { workflowId, companyId, status: 'completed' },
       }),
       this.prisma.workflowInstance.count({
-        where: { workflowId, status: 'rejected' },
+        where: { workflowId, companyId, status: 'rejected' },
       }),
       this.prisma.workflowInstance.count({
-        where: { workflowId, status: 'in_progress' },
+        where: { workflowId, companyId, status: 'in_progress' },
       }),
     ]);
 
     // Calculate average completion time
     const completedInstances = await this.prisma.workflowInstance.findMany({
-      where: { workflowId, status: 'completed' },
+      where: { workflowId, companyId, status: 'completed' },
       select: { createdAt: true, updatedAt: true },
     });
 
@@ -367,12 +413,14 @@ export class WorkflowEngineService {
   /**
    * Get overdue approvals
    */
-  async getOverdueApprovals(hoursOverdue = 24) {
+  async getOverdueApprovals(userId: string, hoursOverdue = 24) {
+    const companyId = await this.tenancy.companyIdForUser(userId);
     const cutoffTime = new Date();
     cutoffTime.setHours(cutoffTime.getHours() - hoursOverdue);
 
     return this.prisma.approvalRequest.findMany({
       where: {
+        companyId,
         status: 'pending',
         createdAt: { lt: cutoffTime },
       },
@@ -388,12 +436,14 @@ export class WorkflowEngineService {
     node: any,
     initiatedBy: string,
     context: any,
+    companyId: string,
   ) {
-    const approverId = await this.resolveApprover(node, initiatedBy);
+    const approverId = await this.resolveApprover(node, initiatedBy, companyId);
 
     return this.prisma.approvalRequest.create({
       data: {
         workflowInstanceId,
+        companyId,
         nodeSequence: node.sequence,
         approverId,
         status: 'pending',
@@ -413,10 +463,10 @@ export class WorkflowEngineService {
    * holding the node's approverRole, then an admin as a catch-all so the step is
    * still actionable rather than lost.
    */
-  private async resolveApprover(node: any, initiatedBy: string): Promise<string> {
+  private async resolveApprover(node: any, initiatedBy: string, companyId: string): Promise<string> {
     const email = String(node?.approverEmail ?? '').trim().toLowerCase();
     if (email) {
-      const named = await this.prisma.user.findUnique({ where: { email } });
+      const named = await this.prisma.user.findFirst({ where: { email, companyId } });
       if (named) return named.id;
     }
 
@@ -426,7 +476,7 @@ export class WorkflowEngineService {
       // RolesGuard ("hr-manager" and "HR Manager" are the same role).
       const canonical = role.toLowerCase().replace(/[\s_-]+/g, '');
       const candidates = await this.prisma.user.findMany({
-        where: { status: { notIn: ['Inactive', 'inactive'] } },
+        where: { companyId, status: { notIn: ['Inactive', 'inactive'] } },
         select: { id: true, role: true },
       });
       const match = candidates.find(
@@ -436,7 +486,7 @@ export class WorkflowEngineService {
     }
 
     const admin = await this.prisma.user.findFirst({
-      where: { role: { in: ['admin', 'Admin'] } },
+      where: { companyId, role: { in: ['admin', 'Admin'] } },
       select: { id: true },
     });
     if (admin) return admin.id;

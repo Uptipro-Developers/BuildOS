@@ -10,7 +10,13 @@ describe('NotificationDispatchService email routing', () => {
         const templates = { compose: jest.fn().mockResolvedValue(composed) };
         const hrSetup = { read: jest.fn().mockResolvedValue(null) };
         return {
-            service: new NotificationDispatchService(prisma, mailQueue as any, templates as any, hrSetup as any),
+            service: new NotificationDispatchService(
+                prisma,
+                mailQueue as any,
+                templates as any,
+                hrSetup as any,
+                { settingsKey: (key: string) => key } as any,
+            ),
             mailQueue,
             templates,
         };

@@ -35,10 +35,14 @@ function makeService(stored: Record<string, unknown> = {}) {
         allocate: jest.fn(() => Promise.resolve({ reference: 'JE-001' })),
     };
 
-    const posting = new PostingEngineService(prisma, numbering);
+    const tenancy = {
+        currentCompanyId: () => 'company_default',
+        settingsKey: (key: string) => `${key}:company_default`,
+    } as any;
+    const posting = new PostingEngineService(prisma, numbering, tenancy);
 
     return {
-        service: new FinanceExtrasService(prisma, numbering, posting),
+        service: new FinanceExtrasService(prisma, numbering, posting, tenancy),
         settings,
         prisma,
         posting,
@@ -77,8 +81,8 @@ describe('process categories', () => {
         await service.saveProcessMappings([{ id: 'pm-1', process: 'Payroll Disbursement' }]);
         await service.saveProcessCategories([CATEGORY]);
 
-        expect(settings.get('finance-process-mappings')).toHaveLength(1);
-        expect(settings.get('finance-process-categories')).toHaveLength(1);
+        expect(settings.get('finance-process-mappings:company_default')).toHaveLength(1);
+        expect(settings.get('finance-process-categories:company_default')).toHaveLength(1);
         expect(await service.getProcessMappings()).toHaveLength(1);
     });
 

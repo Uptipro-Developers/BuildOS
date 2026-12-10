@@ -1,17 +1,28 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePaymentTermDto, TrancheDto, UpdatePaymentTermDto } from './payment-terms.dto';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class PaymentTermsService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) { }
+
+    private companyId() {
+        return this.tenancy.currentCompanyId() || 'company_default';
+    }
 
     findAll() {
-        return this.prisma.paymentTerm.findMany({ orderBy: { createdAt: 'asc' } });
+        return this.prisma.paymentTerm.findMany({
+            where: { companyId: this.companyId() },
+            orderBy: { createdAt: 'asc' },
+        });
     }
 
     private async assertExists(id: string) {
-        const existing = await this.prisma.paymentTerm.findUnique({ where: { id }, select: { id: true } });
+        const existing = await this.prisma.paymentTerm.findFirst({
+            where: { id, companyId: this.companyId() },
+            select: { id: true },
+        });
         if (!existing) throw new NotFoundException(`Payment term "${id}" not found.`);
     }
 
@@ -30,9 +41,11 @@ export class PaymentTermsService {
         // The very first payment term configured has nothing to be "the
         // default" relative to yet, so it becomes the default itself rather
         // than leaving the Create-PO wizard with none at all.
-        const count = await this.prisma.paymentTerm.count();
+        const companyId = this.companyId();
+        const count = await this.prisma.paymentTerm.count({ where: { companyId } });
         return this.prisma.paymentTerm.create({
             data: {
+                companyId,
                 name: data.name,
                 description: data.description ?? '',
                 deliverySplit: data.deliverySplit,
@@ -57,7 +70,9 @@ export class PaymentTermsService {
     }
 
     async remove(id: string) {
-        const term = await this.prisma.paymentTerm.findUnique({ where: { id } });
+        const term = await this.prisma.paymentTerm.findFirst({
+            where: { id, companyId: this.companyId() },
+        });
         if (!term) throw new NotFoundException(`Payment term "${id}" not found.`);
         if (term.isDefault) {
             throw new BadRequestException(
@@ -72,7 +87,7 @@ export class PaymentTermsService {
         await this.assertExists(id);
         const [, updated] = await this.prisma.$transaction([
             this.prisma.paymentTerm.updateMany({
-                where: { isDefault: true },
+                where: { companyId: this.companyId(), isDefault: true },
                 data: { isDefault: false },
             }),
             this.prisma.paymentTerm.update({ where: { id }, data: { isDefault: true } }),

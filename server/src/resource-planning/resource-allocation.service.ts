@@ -5,15 +5,20 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class ResourceAllocationService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
+
+  private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
   /**
    * Create resource allocation
    */
   async create(createDto: any) {
+    if (createDto?.projectId) await this.tenancy.assertProjectAccess(String(createDto.projectId), true);
+    await this.prisma.employee.findFirstOrThrow({ where: { id: String(createDto.workerId), companyId: this.companyId() } });
     // Validate dates
     if (new Date(createDto.startDate) > new Date(createDto.endDate)) {
       throw new BadRequestException('Start date must be before end date');
@@ -34,7 +39,7 @@ export class ResourceAllocationService {
     }
 
     return this.prisma.resourceAllocation.create({
-      data: createDto,
+      data: { ...createDto, companyId: this.companyId() },
     });
   }
 
@@ -42,7 +47,7 @@ export class ResourceAllocationService {
    * Get all allocations
    */
   async findAll(filters?: { projectId?: string; workerId?: string; status?: string }) {
-    const where: any = {};
+    const where: any = { companyId: this.companyId() };
     if (filters?.projectId) where.projectId = filters.projectId;
     if (filters?.workerId) where.workerId = filters.workerId;
     if (filters?.status) where.status = filters.status;
@@ -57,8 +62,8 @@ export class ResourceAllocationService {
    * Get single allocation
    */
   async findOne(id: string) {
-    const allocation = await this.prisma.resourceAllocation.findUnique({
-      where: { id },
+    const allocation = await this.prisma.resourceAllocation.findFirst({
+      where: { id, companyId: this.companyId() },
     });
 
     if (!allocation) {
@@ -95,9 +100,10 @@ export class ResourceAllocationService {
       }
     }
 
+    const { companyId: _ignoredCompany, projectId: _ignoredProject, workerId: _ignoredWorker, ...safeData } = updateDto ?? {};
     return this.prisma.resourceAllocation.update({
       where: { id },
-      data: updateDto,
+      data: safeData,
     });
   }
 
@@ -123,6 +129,7 @@ export class ResourceAllocationService {
   ) {
     const conflicts = await this.prisma.resourceAllocation.findMany({
       where: {
+        companyId: this.companyId(),
         workerId,
         id: excludeId ? { not: excludeId } : undefined,
         status: 'active',
@@ -148,8 +155,9 @@ export class ResourceAllocationService {
    * Get resource utilization for a project
    */
   async getProjectUtilization(projectId: string) {
+    await this.tenancy.assertProjectAccess(projectId, false, false);
     const allocations = await this.prisma.resourceAllocation.findMany({
-      where: { projectId, status: 'active' },
+      where: { companyId: this.companyId(), projectId, status: 'active' },
     });
 
     const totalAllocation = allocations.reduce((sum, a) => sum + a.allocationPercent, 0);
@@ -170,6 +178,7 @@ export class ResourceAllocationService {
   async getResourceAvailability(workerId: string, startDate: any, endDate: any) {
     const allocations = await this.prisma.resourceAllocation.findMany({
       where: {
+        companyId: this.companyId(),
         workerId,
         status: 'active',
         startDate: { lte: endDate },
@@ -215,6 +224,7 @@ export class ResourceAllocationService {
    * Complete allocation
    */
   async completeAllocation(id: string) {
+    await this.findOne(id);
     return this.prisma.resourceAllocation.update({
       where: { id },
       data: { status: 'completed', endDate: new Date() },

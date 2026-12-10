@@ -117,7 +117,11 @@ export interface Project {
   // Project roles
   projectRoles?: ProjectRole[];
   humanResourceRoles?: HumanResourceRole[];
-  accessType?: "Owned" | "Shared";
+  accessType?: "Owned" | "Shared" | "SharedWithUs";
+  isSharedByUs?: boolean;
+  ownerCompany?: { id: string; companyCode: string; name: string };
+  sharedWithCompanies?: { id: string; companyCode: string; name: string }[];
+  sharedTaskIds?: string[];
   ownerType?: "organization" | "contractor";
   ownerContractorId?: string;
 }

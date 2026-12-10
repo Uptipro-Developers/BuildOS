@@ -17,6 +17,8 @@ export class AuditLogModule implements NestModule {
       .exclude(
         { path: 'auth/(.*)', method: RequestMethod.ALL },
         { path: 'auth', method: RequestMethod.ALL },
+        { path: 'platform/(.*)', method: RequestMethod.ALL },
+        { path: 'platform', method: RequestMethod.ALL },
       )
       .forRoutes('*');
   }

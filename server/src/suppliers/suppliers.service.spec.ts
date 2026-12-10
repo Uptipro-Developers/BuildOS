@@ -3,8 +3,14 @@ import { SuppliersService } from './suppliers.service';
 
 function makeService(existing: any | null) {
     const prisma: any = {
+        company: { findUnique: jest.fn(() => Promise.resolve({ id: 'company_default' })) },
         supplier: {
             findUnique: jest.fn(({ where }: any) => {
+                if (where.sabiquotProfileId) return Promise.resolve(null);
+                if (where.id) return Promise.resolve(existing);
+                return Promise.resolve(null);
+            }),
+            findFirst: jest.fn(({ where }: any) => {
                 if (where.sabiquotProfileId) return Promise.resolve(null);
                 if (where.id) return Promise.resolve(existing);
                 return Promise.resolve(null);
@@ -29,6 +35,7 @@ describe('SabiQuote supplier company-name reconciliation', () => {
         const { service, prisma } = makeService(existing);
 
         await service.syncFromPortal({
+            companyId: 'company_default',
             sabiquotProfileId: 'profile-1',
             supplierId: existing.id,
             companyName: 'SabiQuote Company Ltd',
@@ -47,6 +54,7 @@ describe('SabiQuote supplier company-name reconciliation', () => {
         const { service, prisma } = makeService(existing);
 
         const result = await service.syncFromPortal({
+            companyId: 'company_default',
             sabiquotProfileId: 'profile-1',
             supplierId: existing.id,
             companyName: '   ',
@@ -62,6 +70,7 @@ describe('SabiQuote supplier company-name reconciliation', () => {
 
         await expect(
             service.syncFromPortal({
+                companyId: 'company_default',
                 sabiquotProfileId: 'profile-1',
                 companyName: '',
             }),

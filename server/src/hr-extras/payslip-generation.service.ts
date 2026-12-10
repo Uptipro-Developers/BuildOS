@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PayrollTaxService } from './payroll-tax.service';
 import { PayrollDeductionsService } from './payroll-deductions.service';
 import { PayrollOvertimeService } from './payroll-overtime.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 interface PayslipData {
   employeeId: string;
@@ -49,7 +50,9 @@ export class PayslipGenerationService {
     private taxService: PayrollTaxService,
     private deductionsService: PayrollDeductionsService,
     private overtimeService: PayrollOvertimeService,
+    private tenancy: TenancyService,
   ) {}
+  private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
   /**
    * Generate payslip for a single employee
@@ -59,16 +62,16 @@ export class PayslipGenerationService {
     runId: string,
     baseSalary?: number,
   ): Promise<PayslipData> {
-    const payrollRun = await this.prisma.payrollRun.findUnique({
-      where: { id: runId },
+    const payrollRun = await this.prisma.payrollRun.findFirst({
+      where: { id: runId, companyId: this.companyId() },
     });
 
     if (!payrollRun) {
       throw new Error(`Payroll run ${runId} not found`);
     }
 
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: employeeId },
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, companyId: this.companyId() },
       include: { department: true },
     });
 
@@ -147,7 +150,7 @@ export class PayslipGenerationService {
    */
   async generatePayslipsForRun(runId: string): Promise<PayslipData[]> {
     const payrollEntries = await this.prisma.payrollEntry.findMany({
-      where: { runId },
+      where: { runId, run: { companyId: this.companyId() } },
     });
 
     const payslips: PayslipData[] = [];
@@ -166,6 +169,7 @@ export class PayslipGenerationService {
   async savePayslip(payslipData: PayslipData): Promise<void> {
     await this.prisma.payslip.create({
       data: {
+        companyId: this.companyId(),
         employeeId: payslipData.employeeId,
         employeeName: payslipData.employeeName,
         department: payslipData.department,
@@ -231,6 +235,7 @@ export class PayslipGenerationService {
   async sendPayslipsEmail(runId: string): Promise<{ sent: number; failed: number }> {
     const payslips = await this.prisma.payslip.findMany({
       where: {
+        companyId: this.companyId(),
         period: { contains: new Date().getFullYear().toString() },
       },
     });
@@ -244,7 +249,7 @@ export class PayslipGenerationService {
    */
   async getPayslipHistory(employeeId: string, limit = 12) {
     return this.prisma.payslip.findMany({
-      where: { employeeId },
+      where: { employeeId, companyId: this.companyId() },
       orderBy: { issuedAt: 'desc' },
       take: limit,
     });
@@ -257,6 +262,7 @@ export class PayslipGenerationService {
     const payslips = await this.prisma.payslip.findMany({
       where: {
         employeeId,
+        companyId: this.companyId(),
         year,
       },
     });

@@ -30,6 +30,7 @@ describe('LeaveRequestsService submission email routing', () => {
             {} as any,
             {} as any,
             mailQueue as any,
+            { currentCompanyId: () => 'company_default', settingsKey: (key: string) => key } as any,
         );
 
         await (service as any).sendSubmissionEmails(

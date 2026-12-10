@@ -145,6 +145,7 @@ function makeService(fx: Fixtures = {}) {
         goodsReceipt: {
             findUnique: jest.fn(() => Promise.resolve(grn)),
             findUniqueOrThrow: jest.fn(() => Promise.resolve(grn)),
+            findFirstOrThrow: jest.fn(() => Promise.resolve(grn)),
             findFirst: jest.fn(() => Promise.resolve(null)),
             findMany: jest.fn(() => Promise.resolve([grn])),
             create: jest.fn(({ data }: any) => Promise.resolve({ id: 'grn-new', ...data })),
@@ -208,8 +209,9 @@ function makeService(fx: Fixtures = {}) {
         can: jest.fn(() => Promise.resolve(false)),
         resolveForUser: jest.fn(() => Promise.resolve({ isSuper: false })),
     };
+    const tenancy: any = { companyIdForUser: jest.fn(() => Promise.resolve('company_default')) };
 
-    const service = new GoodsReceiptsService(prisma, numbering, notifications, mailQueue, permissions);
+    const service = new GoodsReceiptsService(prisma, numbering, notifications, mailQueue, permissions, tenancy);
     return { service, prisma, tx, writes, numbering, mailQueue, permissions };
 }
 

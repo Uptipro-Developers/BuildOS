@@ -6,6 +6,7 @@ import { supplierPortalLink } from '../common/supplier-portal';
 import { NotificationDispatchService } from '../notifications/notification-dispatch.service';
 import { NumberingService } from '../numbering/numbering.service';
 import { GoodsReceiptsService } from '../goods-receipts/goods-receipts.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /**
  * What each status is allowed to become.
@@ -43,11 +44,13 @@ export class PurchaseOrdersService {
         private notifications: NotificationDispatchService,
         private numbering: NumberingService,
         private goodsReceipts: GoodsReceiptsService,
+        private tenancy: TenancyService,
     ) { }
 
-    findAll(status?: string, supplierId?: string) {
+    findAll(companyId: string, status?: string, supplierId?: string) {
         return this.prisma.purchaseOrder.findMany({
             where: {
+                companyId,
                 ...(status ? { status: status as any } : {}),
                 ...(supplierId ? { supplierId } : {}),
             },
@@ -59,15 +62,17 @@ export class PurchaseOrdersService {
     // Callers may pass either the cuid id or the human-readable poRef — a
     // Purchase Invoice only ever carries the latter, so a plain id lookup
     // left every invoice-side "preview the PO" request 404ing.
-    findOne(id: string) {
-        return this.prisma.purchaseOrder.findFirstOrThrow({
-            where: { OR: [{ id }, { poRef: id }] },
+    async findOne(id: string, companyId?: string) {
+        const order = await this.prisma.purchaseOrder.findFirst({
+            where: { ...(companyId ? { companyId } : {}), OR: [{ id }, { poRef: id }] },
             include: { supplier: true, items: true },
         });
+        if (!order) throw new NotFoundException('Purchase order not found');
+        return order;
     }
 
-    async create(data: any) {
-        const { items, poRef, ...rest } = data;
+    async create(data: any, companyId: string) {
+        const { items, poRef, companyId: _ignored, ...rest } = data;
         // From the PurchaseOrder sequence in Settings › Numbering. The award
         // screen allocated a reference and then dropped it because there was no
         // column to put it in, so every list showed a cuid instead.
@@ -82,7 +87,9 @@ export class PurchaseOrdersService {
                 if (!boq) throw new BadRequestException(`BoQ item ${line.boqItemId} was not found.`);
                 if (Number(line.qty) > boq.quantity - boq.procuredQty) throw new BadRequestException(`${boq.description} only has ${boq.quantity - boq.procuredQty} ${boq.unit} remaining to procure.`);
             }
-            const created = await tx.purchaseOrder.create({ data: { ...rest, poRef: reference, boqItemIds: boqLines.map((line: any) => String(line.boqItemId)), items: { create: items } }, include: { supplier: true, items: true } });
+            const supplier = await tx.supplier.findFirst({ where: { id: rest.supplierId, companyId }, select: { id: true } });
+            if (!supplier) throw new BadRequestException('Supplier not found in your company.');
+            const created = await tx.purchaseOrder.create({ data: { ...rest, companyId, poRef: reference, boqItemIds: boqLines.map((line: any) => String(line.boqItemId)), items: { create: items } }, include: { supplier: true, items: true } });
             for (const line of boqLines) await tx.projectBoqItem.update({ where: { id: String(line.boqItemId) }, data: { procuredQty: { increment: Number(line.qty) } } });
             return created;
         });
@@ -111,7 +118,8 @@ export class PurchaseOrdersService {
      * Generic update. A status change goes through the transition table, so the
      * order cannot skip a stage regardless of which client asked.
      */
-    async update(id: string, data: any) {
+    async update(id: string, data: any, companyId?: string) {
+        if (companyId) await this.assertOwned(id, companyId);
         if (data?.status) {
             const current = await this.prisma.purchaseOrder.findUnique({
                 where: { id },
@@ -125,7 +133,7 @@ export class PurchaseOrdersService {
         }
         return this.prisma.purchaseOrder.update({
             where: { id },
-            data,
+            data: (({ companyId: _ignored, ...input }) => input)(data ?? {}),
             include: { supplier: true, items: true },
         });
     }
@@ -162,7 +170,8 @@ export class PurchaseOrdersService {
      * order, `poRef` on the invoice) so a payment recorded in Finance can show up
      * back in Procurement.
      */
-    async sendToFinance(id: string, actor?: string, paymentTermId?: string, deliverySplit?: string) {
+    async sendToFinance(id: string, actor?: string, paymentTermId?: string, deliverySplit?: string, companyId?: string) {
+        if (companyId) await this.assertOwned(id, companyId);
         const po = await this.prisma.purchaseOrder.findUnique({
             where: { id },
             include: { supplier: true, items: true },
@@ -181,6 +190,7 @@ export class PurchaseOrdersService {
 
         await this.prisma.purchaseInvoice.create({
             data: {
+                companyId: po.companyId,
                 invoiceNo,
                 poRef: po.poRef ?? po.id,
                 supplierName: po.supplier?.name ?? 'Unknown supplier',
@@ -244,7 +254,9 @@ export class PurchaseOrdersService {
             signatories?: unknown;
             paymentTermSnapshot?: unknown;
         },
+        companyId?: string,
     ) {
+        if (companyId) await this.assertOwned(id, companyId);
         const po = await this.prisma.purchaseOrder.findUnique({ where: { id } });
         if (!po) throw new NotFoundException('Purchase order not found');
         this.assertTransition(po.status, 'po_created');
@@ -284,7 +296,8 @@ export class PurchaseOrdersService {
         return updated;
     }
 
-    async approvePO(id: string, actor?: string) {
+    async approvePO(id: string, actor?: string, companyId?: string) {
+        if (companyId) await this.assertOwned(id, companyId);
         const po = await this.prisma.purchaseOrder.findUnique({
             where: { id },
             include: { supplier: true, items: true },
@@ -316,7 +329,8 @@ export class PurchaseOrdersService {
         return updated;
     }
 
-    async rejectPO(id: string, reason?: string, actor?: string) {
+    async rejectPO(id: string, reason?: string, actor?: string, companyId?: string) {
+        if (companyId) await this.assertOwned(id, companyId);
         const po = await this.prisma.purchaseOrder.findUnique({ where: { id } });
         if (!po) throw new NotFoundException('Purchase order not found');
         if (po.status !== 'po_created' || po.approvalStatus !== 'pending_approval') {
@@ -354,7 +368,9 @@ export class PurchaseOrdersService {
         const supplier = po.supplier;
         if (!supplier?.email) return;
         const poRefOut = po.poRef ?? po.id;
-        const company = await this.prisma.companyProfile.findUnique({ where: { id: 'singleton' } });
+        const company = await this.prisma.company.findUnique({
+            where: { id: this.tenancy.currentCompanyId() || 'company_default' },
+        });
         const companyName = company?.name || 'BuildOS';
 
         const rows = po.items
@@ -404,7 +420,8 @@ export class PurchaseOrdersService {
     }
 
     /** Procurement asks the supplier to confirm the payment landed. */
-    async requestPaymentConfirmation(id: string) {
+    async requestPaymentConfirmation(id: string, companyId?: string) {
+        if (companyId) await this.assertOwned(id, companyId);
         const po = await this.prisma.purchaseOrder.findUnique({
             where: { id },
             include: { supplier: true },
@@ -452,7 +469,8 @@ export class PurchaseOrdersService {
     }
 
     /** Cancels the order, and the invoice raised for it if one exists. */
-    async cancel(id: string, reason?: string) {
+    async cancel(id: string, reason?: string, companyId?: string) {
+        if (companyId) await this.assertOwned(id, companyId);
         const po = await this.prisma.purchaseOrder.findUnique({ where: { id }, include: { items: true } });
         if (!po) throw new NotFoundException('Purchase order not found');
         this.assertTransition(po.status, 'cancelled');
@@ -483,7 +501,13 @@ export class PurchaseOrdersService {
         });
     }
 
-    remove(id: string) {
+    async remove(id: string, companyId?: string) {
+        if (companyId) await this.assertOwned(id, companyId);
         return this.prisma.purchaseOrder.delete({ where: { id } });
+    }
+
+    private async assertOwned(id: string, companyId: string) {
+        const order = await this.prisma.purchaseOrder.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!order) throw new NotFoundException('Purchase order not found');
     }
 }

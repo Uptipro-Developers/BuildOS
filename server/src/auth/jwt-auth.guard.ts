@@ -90,7 +90,10 @@ export class JwtAuthGuard implements CanActivate {
      * Role configuration changes rarely, so a short TTL keeps the guard off the hot
      * path without letting an admin's edit take meaningfully long to apply.
      */
-    private static roleCache: { at: number; roles: ConfiguredRole[] } | null = null;
+    private static readonly roleCache = new Map<
+        string,
+        { at: number; roles: ConfiguredRole[] }
+    >();
 
     constructor(
         private readonly reflector: Reflector,
@@ -339,7 +342,7 @@ export class JwtAuthGuard implements CanActivate {
         payload: AuthTokenPayload,
     ): Promise<boolean> {
         try {
-            const match = await this.findConfiguredRole(userRoles);
+            const match = await this.findConfiguredRole(userRoles, payload);
             // No configured role means there is no grant to honour, only an app
             // assignment sitting on the user record. That combination is drift — a
             // role string that no longer names a real role, such as the deprecated
@@ -384,18 +387,29 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     /** The configured role row matching any of the caller's role names. */
-    private async findConfiguredRole(userRoles: string[]): Promise<ConfiguredRole | undefined> {
+    private async findConfiguredRole(
+        userRoles: string[],
+        payload: AuthTokenPayload,
+    ): Promise<ConfiguredRole | undefined> {
         if (userRoles.length === 0) return undefined;
-        const roles = await this.loadRoles();
+        const userId = String(payload.sub ?? '');
+        if (!userId) return undefined;
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+            select: { companyId: true },
+        });
+        if (!user?.companyId) return undefined;
+        const roles = await this.loadRoles(user.companyId);
         return roles.find((role) => userRoles.includes(canonical(role.name)));
     }
 
-    private async loadRoles(): Promise<ConfiguredRole[]> {
-        const cached = JwtAuthGuard.roleCache;
+    private async loadRoles(companyId: string): Promise<ConfiguredRole[]> {
+        const cached = JwtAuthGuard.roleCache.get(companyId);
         if (cached && Date.now() - cached.at < ROLE_CACHE_TTL_MS) {
             return cached.roles;
         }
         const rows = await this.prisma.appRole.findMany({
+            where: { companyId },
             select: { name: true, isSuper: true, appScope: true },
         });
         const roles: ConfiguredRole[] = rows.map((row) => ({
@@ -403,7 +417,7 @@ export class JwtAuthGuard implements CanActivate {
             isSuper: Boolean(row.isSuper),
             appScope: Array.isArray(row.appScope) ? row.appScope.map(String) : [],
         }));
-        JwtAuthGuard.roleCache = { at: Date.now(), roles };
+        JwtAuthGuard.roleCache.set(companyId, { at: Date.now(), roles });
         return roles;
     }
 
@@ -508,7 +522,7 @@ export class JwtAuthGuard implements CanActivate {
             return;
         }
 
-        const match = await this.findConfiguredRole(userRoles).catch(() => undefined);
+        const match = await this.findConfiguredRole(userRoles, payload).catch(() => undefined);
         if (match?.isSuper) {
             return;
         }

@@ -1,11 +1,12 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Req } from '@nestjs/common';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { ServiceAuth } from '../auth/decorators';
 import { RequiresProcess } from '../permissions/require-permission.decorator';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Controller('purchase-orders')
 export class PurchaseOrdersController {
-    constructor(private readonly purchaseOrdersService: PurchaseOrdersService) { }
+    constructor(private readonly purchaseOrdersService: PurchaseOrdersService, private readonly tenancy: TenancyService) { }
 
     /**
      * Deliberately NOT service-accessible: this returns every purchase order for
@@ -13,8 +14,8 @@ export class PurchaseOrdersController {
      * orders to another. The portal fetches by id instead.
      */
     @Get()
-    findAll(@Query('status') status?: string, @Query('supplierId') supplierId?: string) {
-        return this.purchaseOrdersService.findAll(status, supplierId);
+    async findAll(@Req() req: any, @Query('status') status?: string, @Query('supplierId') supplierId?: string) {
+        return this.purchaseOrdersService.findAll(await this.tenancy.companyId(req), status, supplierId);
     }
 
     // Service-accessible: creating a PO emails the supplier a "View on Supplier
@@ -23,13 +24,14 @@ export class PurchaseOrdersController {
     // fetch its own subject.
     @Get(':id')
     @ServiceAuth()
-    findOne(@Param('id') id: string) {
-        return this.purchaseOrdersService.findOne(id);
+    async findOne(@Param('id') id: string, @Req() req: any) {
+        const companyId = req?.user ? await this.tenancy.companyId(req) : undefined;
+        return this.purchaseOrdersService.findOne(id, companyId);
     }
 
     @Post()
-    create(@Body() body: any) {
-        return this.purchaseOrdersService.create(body);
+    async create(@Body() body: any, @Req() req: any) {
+        return this.purchaseOrdersService.create(body, await this.tenancy.companyId(req));
     }
 
     // Service-accessible: the portal mirrors a supplier's accept/decline of the
@@ -37,8 +39,9 @@ export class PurchaseOrdersController {
     // link starts.
     @Patch(':id')
     @ServiceAuth()
-    update(@Param('id') id: string, @Body() body: any) {
-        return this.purchaseOrdersService.update(id, body);
+    async update(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+        const companyId = req?.user ? await this.tenancy.companyId(req) : undefined;
+        return this.purchaseOrdersService.update(id, body, companyId);
     }
 
     /**
@@ -52,37 +55,37 @@ export class PurchaseOrdersController {
     /** "Save and Preview PO" in the wizard — see `createPO` for what this actually does. */
     @Post(':id/create-po')
     @RequiresProcess('p_purchase_orders', 'edit')
-    createPO(@Param('id') id: string, @Body() body: any) {
+    async createPO(@Param('id') id: string, @Body() body: any, @Req() req: any) {
         return this.purchaseOrdersService.createPO(id, {
             paymentTermId: body?.paymentTermId,
             deliverySplit: body?.deliverySplit,
             signatories: body?.signatories,
             paymentTermSnapshot: body?.paymentTermSnapshot,
-        });
+        }, await this.tenancy.companyId(req));
     }
 
     @Post(':id/approve')
     @RequiresProcess('p_purchase_orders', 'edit')
-    approvePO(@Param('id') id: string, @Body() body: any) {
-        return this.purchaseOrdersService.approvePO(id, body?.actor);
+    async approvePO(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+        return this.purchaseOrdersService.approvePO(id, body?.actor, await this.tenancy.companyId(req));
     }
 
     @Post(':id/reject')
     @RequiresProcess('p_purchase_orders', 'approve')
-    rejectPO(@Param('id') id: string, @Body() body: any) {
-        return this.purchaseOrdersService.rejectPO(id, body?.reason, body?.actor);
+    async rejectPO(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+        return this.purchaseOrdersService.rejectPO(id, body?.reason, body?.actor, await this.tenancy.companyId(req));
     }
 
     @Post(':id/send-to-finance')
     @RequiresProcess('p_purchase_orders', 'edit')
-    sendToFinance(@Param('id') id: string, @Body() body: any) {
-        return this.purchaseOrdersService.sendToFinance(id, body?.actor, body?.paymentTermId, body?.deliverySplit);
+    async sendToFinance(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+        return this.purchaseOrdersService.sendToFinance(id, body?.actor, body?.paymentTermId, body?.deliverySplit, await this.tenancy.companyId(req));
     }
 
     @Post(':id/request-payment-confirmation')
     @RequiresProcess('p_purchase_orders', 'edit')
-    requestPaymentConfirmation(@Param('id') id: string) {
-        return this.purchaseOrdersService.requestPaymentConfirmation(id);
+    async requestPaymentConfirmation(@Param('id') id: string, @Req() req: any) {
+        return this.purchaseOrdersService.requestPaymentConfirmation(id, await this.tenancy.companyId(req));
     }
 
     // Service-accessible: the supplier portal confirms the payment landed, which
@@ -102,13 +105,13 @@ export class PurchaseOrdersController {
      */
     @Post(':id/cancel')
     @RequiresProcess('p_purchase_orders', 'edit')
-    cancel(@Param('id') id: string, @Body() body: any) {
-        return this.purchaseOrdersService.cancel(id, body?.reason);
+    async cancel(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+        return this.purchaseOrdersService.cancel(id, body?.reason, await this.tenancy.companyId(req));
     }
 
     @Delete(':id')
     @RequiresProcess('p_purchase_orders', 'delete')
-    remove(@Param('id') id: string) {
-        return this.purchaseOrdersService.remove(id);
+    async remove(@Param('id') id: string, @Req() req: any) {
+        return this.purchaseOrdersService.remove(id, await this.tenancy.companyId(req));
     }
 }

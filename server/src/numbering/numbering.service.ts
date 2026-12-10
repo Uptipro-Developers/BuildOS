@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NUMBERING_SEEDS } from './numbering.defaults';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /** Bounds on what an admin may configure, so a reference stays a reference. */
 const MAX_PAD_LENGTH = 10;
@@ -11,9 +12,10 @@ const MAX_SEPARATOR_LENGTH = 3;
 @Injectable()
 export class NumberingService implements OnModuleInit {
     private readonly logger = new Logger(NumberingService.name);
-    private seeded = false;
+    private seeded = new Set<string>();
 
-    constructor(private prisma: PrismaService) {}
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     /**
      * Inserts any module missing from the table.
@@ -30,9 +32,11 @@ export class NumberingService implements OnModuleInit {
     }
 
     private async ensureSeeded(): Promise<void> {
-        if (this.seeded) return;
+        const companyId = this.companyId();
+        if (this.seeded.has(companyId)) return;
         try {
             const existing = await this.prisma.numberingConfig.findMany({
+                where: { companyId },
                 select: { module: true },
             });
             const have = new Set(existing.map((row) => row.module));
@@ -44,6 +48,7 @@ export class NumberingService implements OnModuleInit {
                     // template is derived rather than duplicated in the seed list.
                     data: missing.map((seed) => ({
                         ...seed,
+                        companyId,
                         template: `${seed.prefix}${seed.separator}{N:${seed.padLength}}`,
                         startingNumber: 1,
                         incrementBy: 1,
@@ -53,7 +58,7 @@ export class NumberingService implements OnModuleInit {
                 });
                 this.logger.log(`Seeded ${missing.length} numbering config(s).`);
             }
-            this.seeded = true;
+            this.seeded.add(companyId);
         } catch (error) {
             this.logger.error(
                 `Could not seed numbering configs: ${
@@ -67,7 +72,7 @@ export class NumberingService implements OnModuleInit {
     async findAll(app?: string) {
         await this.ensureSeeded();
         return this.prisma.numberingConfig.findMany({
-            where: app ? { app } : undefined,
+            where: { companyId: this.companyId(), ...(app ? { app } : {}) },
             orderBy: [{ app: 'asc' }, { module: 'asc' }],
         });
     }
@@ -126,7 +131,8 @@ export class NumberingService implements OnModuleInit {
         const key = String(module ?? '').trim();
         if (!key) throw new BadRequestException('A module is required.');
 
-        const current = await this.prisma.numberingConfig.findUnique({ where: { module: key } });
+        const companyId = this.companyId();
+        const current = await this.prisma.numberingConfig.findUnique({ where: { companyId_module: { companyId, module: key } } });
         if (!current) throw new BadRequestException(`No numbering is configured for "${key}".`);
 
         const value = current.nextNumber;
@@ -141,7 +147,7 @@ export class NumberingService implements OnModuleInit {
 
         const step = Math.max(current.incrementBy || 1, 1);
         const updated = await this.prisma.numberingConfig.update({
-            where: { module: key },
+            where: { companyId_module: { companyId, module: key } },
             data: {
                 nextNumber: { increment: step },
                 lastUsedNumber: value,
@@ -155,7 +161,7 @@ export class NumberingService implements OnModuleInit {
     async peek(module: string): Promise<string> {
         await this.ensureSeeded();
         const config = await this.prisma.numberingConfig.findUnique({
-            where: { module: String(module ?? '').trim() },
+            where: { companyId_module: { companyId: this.companyId(), module: String(module ?? '').trim() } },
         });
         if (!config) throw new BadRequestException(`No numbering is configured for "${module}".`);
         return this.format(config, config.nextNumber);
@@ -227,11 +233,12 @@ export class NumberingService implements OnModuleInit {
         const description =
             body?.description === undefined ? undefined : String(body.description);
 
-        const existing = await this.prisma.numberingConfig.findUnique({ where: { module: key } });
+        const companyId = this.companyId();
+        const existing = await this.prisma.numberingConfig.findUnique({ where: { companyId_module: { companyId, module: key } } });
         if (!existing) throw new BadRequestException(`No numbering is configured for "${key}".`);
 
         return this.prisma.numberingConfig.update({
-            where: { module: key },
+            where: { companyId_module: { companyId, module: key } },
             data: { ...data, ...(description === undefined ? {} : { description }) },
         });
     }
@@ -244,13 +251,15 @@ export class NumberingService implements OnModuleInit {
         if (!module) throw new BadRequestException('A module is required.');
         if (!app) throw new BadRequestException('An app is required.');
 
-        const existing = await this.prisma.numberingConfig.findUnique({ where: { module } });
+        const companyId = this.companyId();
+        const existing = await this.prisma.numberingConfig.findUnique({ where: { companyId_module: { companyId, module } } });
         if (existing) throw new BadRequestException(`"${module}" already has numbering configured.`);
 
         const data = this.sanitize(body);
         return this.prisma.numberingConfig.create({
             data: {
                 module,
+                companyId,
                 app,
                 description: String(body?.description ?? ''),
                 ...data,
@@ -263,7 +272,7 @@ export class NumberingService implements OnModuleInit {
     async remove(module: string) {
         await this.ensureSeeded();
         await this.prisma.numberingConfig.delete({
-            where: { module: String(module ?? '').trim() },
+            where: { companyId_module: { companyId: this.companyId(), module: String(module ?? '').trim() } },
         });
         return { deleted: true };
     }
@@ -282,7 +291,7 @@ export class NumberingService implements OnModuleInit {
         if (!seed) throw new BadRequestException(`"${key}" has no default to reset to.`);
 
         return this.prisma.numberingConfig.update({
-            where: { module: key },
+            where: { companyId_module: { companyId: this.companyId(), module: key } },
             data: {
                 prefix: seed.prefix,
                 separator: seed.separator,

@@ -1,16 +1,18 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class LeaveTypesService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) { }
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     findAll() {
-        return this.prisma.leaveType.findMany({ orderBy: { name: 'asc' } });
+        return this.prisma.leaveType.findMany({ where: { companyId: this.companyId() }, orderBy: { name: 'asc' } });
     }
 
     findOne(id: string) {
-        return this.prisma.leaveType.findUniqueOrThrow({ where: { id } });
+        return this.prisma.leaveType.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
 
     private clean(data: any) {
@@ -27,14 +29,14 @@ export class LeaveTypesService {
     }
 
     create(data: any) {
-        return this.prisma.leaveType.create({ data: this.clean(data) as any });
+        return this.prisma.leaveType.create({ data: { ...this.clean(data), companyId: this.companyId() } as any });
     }
 
     update(id: string, data: any) {
-        return this.prisma.leaveType.update({ where: { id }, data: this.clean(data) as any });
+        return this.prisma.leaveType.updateMany({ where: { id, companyId: this.companyId() }, data: this.clean(data) as any });
     }
 
     remove(id: string) {
-        return this.prisma.leaveType.delete({ where: { id } });
+        return this.prisma.leaveType.deleteMany({ where: { id, companyId: this.companyId() } });
     }
 }

@@ -7,18 +7,21 @@ import {
   Param,
   Body,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { Roles, RequireApp } from '../auth/decorators';
 import { SystemConfigService } from './system-config.service';
 import { ReportBuilderService } from '../reports/report-builder.service';
 import { ReportQueryService } from '../reports/report-query.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Controller('system-config')
 export class SystemConfigController {
   constructor(
     private configService: SystemConfigService,
     private reportService: ReportBuilderService,
+    private tenancy: TenancyService,
   ) {}
 
   // ── Company Profile ──
@@ -65,32 +68,32 @@ export class SystemConfigController {
   // ── Approval Workflows ──
   @Get('approval-workflows')
   @Roles('admin', 'hr-manager')
-  async getApprovalWorkflows() {
-    const workflows = await this.configService.getApprovalWorkflows();
+  async getApprovalWorkflows(@Req() req: any) {
+    const workflows = await this.configService.getApprovalWorkflows(await this.tenancy.companyId(req));
     return { success: true, data: workflows };
   }
 
   @Post('approval-workflows')
   @Roles('admin')
   @RequireApp('admin')
-  async createApprovalWorkflow(@Body() data: any) {
-    const workflow = await this.configService.createApprovalWorkflow(data);
+  async createApprovalWorkflow(@Body() data: any, @Req() req: any) {
+    const workflow = await this.configService.createApprovalWorkflow(data, await this.tenancy.companyId(req));
     return { success: true, data: workflow, message: 'Workflow created' };
   }
 
   @Put('approval-workflows/:id')
   @Roles('admin')
   @RequireApp('admin')
-  async updateApprovalWorkflow(@Param('id') id: string, @Body() data: any) {
-    const workflow = await this.configService.updateApprovalWorkflow(id, data);
+  async updateApprovalWorkflow(@Param('id') id: string, @Body() data: any, @Req() req: any) {
+    const workflow = await this.configService.updateApprovalWorkflow(id, data, await this.tenancy.companyId(req));
     return { success: true, data: workflow, message: 'Workflow updated' };
   }
 
   @Delete('approval-workflows/:id')
   @Roles('admin')
   @RequireApp('admin')
-  async deleteApprovalWorkflow(@Param('id') id: string) {
-    await this.configService.deleteApprovalWorkflow(id);
+  async deleteApprovalWorkflow(@Param('id') id: string, @Req() req: any) {
+    await this.configService.deleteApprovalWorkflow(id, await this.tenancy.companyId(req));
     return { success: true, message: 'Workflow deleted' };
   }
 
