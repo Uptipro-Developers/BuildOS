@@ -200,6 +200,13 @@ export const createMaterialRequestBatch = (data: {
 });
 export const updateMaterialRequest = (id: string, data: Partial<MaterialRequest>) =>
     apiFetch<MaterialRequest>(`/material-requests/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+export const editPendingMaterialRequest = (id: string, data: {
+    items: Array<{ id: string; qty: number; unit: string; imageUrl?: string | null }>;
+    purpose?: string;
+    neededBy?: string;
+}) => apiFetch<MaterialRequest[]>(`/material-requests/${id}/requester-edit`, {
+    method: 'PATCH', body: JSON.stringify(data),
+});
 
 // Material Returns
 export const getMaterialReturns = (status?: string) =>

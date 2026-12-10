@@ -49,6 +49,12 @@ import { logActivity } from "../../utils/activityLog";
 // Shared material catalogue with stock status — mirrors Storefront inventory
 type StockLevel = "in_stock" | "low_stock" | "out_of_stock";
 
+/** Today's calendar date in the user's local timezone for HTML date inputs. */
+function todayInputValue(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
 /** Stock level derived from the material's own quantities, not a fixed label. */
 function stockLevelOf(m: { availableQty?: number; reorderLevel?: number }): StockLevel {
   const available = Number(m.availableQty ?? 0);
@@ -629,6 +635,7 @@ function MaterialForm({
       const names = materialRows.map((row) => row.material.trim().toLowerCase()).filter(Boolean);
       if (new Set(names).size !== names.length) e.materials = "The same material cannot be requested twice.";
       if (!formState.neededDate) e.neededDate = "Required";
+      else if (formState.neededDate < todayInputValue()) e.neededDate = "Due date cannot be in the past";
     } else {
       if (!formState.serviceType) e.serviceType = "Required";
       if (!formState.serviceDate) e.serviceDate = "Required";
@@ -739,10 +746,16 @@ function MaterialForm({
   }
 
   function updateMaterialRow(id: string, patch: Partial<MaterialRequestRow>) {
+    const index = materialRows.findIndex((row) => row.id === id);
     setMaterialRows((rows) => rows.map((row) => row.id === id ? { ...row, ...patch } : row));
     setErrors((current) => {
       const next = { ...current };
       delete next.materials;
+      if (index >= 0) {
+        if (patch.material !== undefined && patch.material.trim()) delete next[`material_${index}`];
+        if (patch.quantity !== undefined && Number(patch.quantity) > 0) delete next[`quantity_${index}`];
+        if (patch.unit !== undefined && patch.unit) delete next[`unit_${index}`];
+      }
       return next;
     });
   }
@@ -966,6 +979,7 @@ function MaterialForm({
                       value={formState.neededDate}
                       onChange={(e) => field("neededDate", e.target.value)}
                       type="date"
+                      min={todayInputValue()}
                       className={`w-full border rounded-md px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 ${errors.neededDate ? "border-red-400" : "border-gray-300"}`}
                     />
                     {errors.neededDate && (

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProcurementRequestsService } from '../procurement-requests/procurement-requests.service';
@@ -721,6 +721,7 @@ export class MaterialsService {
         // (Date.now() alone did, breaking the UNIQUE constraint).
         const supplied = String(data?.reference ?? '').trim();
         const reference = supplied || `MRQ-${Date.now()}-${randomUUID().slice(0, 8)}`;
+        this.assertNeededByNotPast(data?.neededBy);
         if (data?.isNewMaterial) {
             if (!String(data?.storeId ?? '').trim() || !String(data?.storeName ?? '').trim()) {
                 throw new BadRequestException('Choose the destination store for this material request');
@@ -742,6 +743,7 @@ export class MaterialsService {
         if (!String(data?.storeId ?? '').trim() || !String(data?.storeName ?? '').trim()) {
             throw new BadRequestException('Choose the destination store for this material request');
         }
+        this.assertNeededByNotPast(data?.neededBy);
         const normalized = items.map((item: any) => ({
             materialName: String(item?.materialName ?? '').trim(),
             unit: String(item?.unit ?? '').trim(),
@@ -780,6 +782,17 @@ export class MaterialsService {
         return { reference: baseReference, items: created };
     }
 
+    private assertNeededByNotPast(value: unknown) {
+        if (value === undefined || value === null || value === '') return;
+        const neededBy = new Date(String(value));
+        if (Number.isNaN(neededBy.getTime())) throw new BadRequestException('Enter a valid due date');
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        if (neededBy.getTime() < today.getTime()) {
+            throw new BadRequestException('Due date cannot be in the past');
+        }
+    }
+
     async updateRequest(id: string, data: any) {
         const status = String(data?.status ?? '').toLowerCase();
         if (status === 'approved') {
@@ -800,6 +813,63 @@ export class MaterialsService {
             return this.prisma.materialRequest.findUniqueOrThrow({ where: { id } });
         }
         return this.prisma.materialRequest.update({ where: { id }, data });
+    }
+
+    async editPendingRequestGroup(
+        id: string,
+        data: any,
+        actor?: { userId?: string; name?: string; email?: string },
+    ) {
+        const current = await this.prisma.materialRequest.findUniqueOrThrow({ where: { id } });
+        const base = baseMaterialRequestRef(current.reference);
+        const rows = await this.prisma.materialRequest.findMany({
+            where: { OR: [{ reference: base }, { reference: { startsWith: `${base}/` } }] },
+            orderBy: { reference: 'asc' },
+        });
+        const identities = [actor?.name, actor?.email]
+            .map((value) => String(value ?? '').trim().toLowerCase())
+            .filter(Boolean);
+        const requester = String(current.requestedBy ?? '').trim().toLowerCase();
+        if (!requester || !identities.includes(requester)) {
+            throw new ForbiddenException('You can edit only material requests that you created');
+        }
+        const editableStatuses = new Set(['pending', 'pending_approval']);
+        if (rows.some((row) => !editableStatuses.has(String(row.status ?? '').trim().toLowerCase())
+            || row.approvedAt || row.approvedBy || row.prRef || row.fulfillmentMethod)) {
+            throw new BadRequestException('Only pending material requests can be edited');
+        }
+        this.assertNeededByNotPast(data?.neededBy);
+        const submitted = Array.isArray(data?.items) ? data.items : [];
+        if (submitted.length !== rows.length) {
+            throw new BadRequestException('All materials in the request must be included');
+        }
+        const submittedById = new Map(submitted.map((item: any) => [String(item?.id ?? ''), item]));
+        const updates = rows.map((row) => {
+            const item: any = submittedById.get(row.id);
+            const qty = Number(item?.qty);
+            const unit = String(item?.unit ?? '').trim();
+            const imageUrl = String(item?.imageUrl ?? '').trim() || null;
+            if (!item || !Number.isFinite(qty) || qty <= 0 || !unit) {
+                throw new BadRequestException('Every material requires a unit and quantity greater than zero');
+            }
+            if (imageUrl && !/^data:image\/(jpeg|png|webp);base64,/i.test(imageUrl)) {
+                throw new BadRequestException(`The image for ${row.materialName} must be a JPG, PNG or WebP file`);
+            }
+            if (imageUrl && imageUrl.length > 2_800_000) {
+                throw new BadRequestException(`The image for ${row.materialName} must be 2 MB or smaller`);
+            }
+            return this.prisma.materialRequest.update({
+                where: { id: row.id },
+                data: {
+                    qty,
+                    unit,
+                    imageUrl,
+                    purpose: String(data?.purpose ?? '').trim() || null,
+                    neededBy: data?.neededBy ? new Date(String(data.neededBy)) : null,
+                },
+            });
+        });
+        return this.prisma.$transaction(updates);
     }
 
     private async approveAndRouteRequest(id: string, data: any) {
