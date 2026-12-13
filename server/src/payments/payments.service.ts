@@ -1,13 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class PaymentsService {
     constructor(private prisma: PrismaService) { }
 
-    findAll(status?: string, type?: string) {
+    findAll(companyId: string, status?: string, type?: string) {
         return this.prisma.payment.findMany({
             where: {
+                companyId,
                 ...(status ? { status: status as any } : {}),
                 ...(type ? { type: type as any } : {}),
             },
@@ -15,19 +16,25 @@ export class PaymentsService {
         });
     }
 
-    findOne(id: string) {
-        return this.prisma.payment.findUniqueOrThrow({ where: { id } });
+    findOne(id: string, companyId: string) {
+        return this.prisma.payment.findFirstOrThrow({ where: { id, companyId } });
     }
 
-    create(data: any) {
-        return this.prisma.payment.create({ data });
+    create(data: any, companyId: string) {
+        const { companyId: _ignored, ...input } = data ?? {};
+        return this.prisma.payment.create({ data: { ...input, companyId } });
     }
 
-    update(id: string, data: any) {
-        return this.prisma.payment.update({ where: { id }, data });
+    async update(id: string, data: any, companyId: string) {
+        const payment = await this.prisma.payment.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!payment) throw new NotFoundException('Payment not found');
+        const { companyId: _ignored, ...input } = data ?? {};
+        return this.prisma.payment.update({ where: { id }, data: input });
     }
 
-    remove(id: string) {
+    async remove(id: string, companyId: string) {
+        const payment = await this.prisma.payment.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!payment) throw new NotFoundException('Payment not found');
         return this.prisma.payment.delete({ where: { id } });
     }
 }

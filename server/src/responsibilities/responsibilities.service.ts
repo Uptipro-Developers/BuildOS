@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminExtrasService } from '../admin-extras/admin-extras.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 export const DELEGATED_APPS = ['construction', 'storefront', 'procurement', 'finance', 'hr'] as const;
 export type DelegatedApp = typeof DELEGATED_APPS[number];
@@ -41,7 +42,11 @@ const canonicalRole = (value: unknown) => String(value ?? '').trim().toLowerCase
 
 @Injectable()
 export class ResponsibilitiesService {
-    constructor(private readonly prisma: PrismaService, private readonly adminExtras: AdminExtrasService) {}
+    constructor(
+        private readonly prisma: PrismaService,
+        private readonly adminExtras: AdminExtrasService,
+        private readonly tenancy: TenancyService,
+    ) {}
 
     private normalizeApp(app: string): DelegatedApp {
         const value = String(app ?? '').trim().toLowerCase();
@@ -129,6 +134,7 @@ export class ResponsibilitiesService {
     }
 
     async listResources(appInput: string, scopeTypeInput: string, actor: Actor) {
+        const companyId = this.tenancy.currentCompanyId() || 'company_default';
         const app = this.normalizeApp(appInput);
         await this.assertMayManage(app, actor, 'assign');
         const scopeType = String(scopeTypeInput ?? '').trim().toLowerCase();
@@ -136,13 +142,13 @@ export class ResponsibilitiesService {
             throw new BadRequestException('Choose a valid resource scope');
         }
         if (scopeType === 'project') {
-            return this.prisma.project.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } });
+            return this.prisma.project.findMany({ where: { ownerCompanyId: companyId }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
         }
         if (scopeType === 'store') {
-            return this.prisma.store.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } });
+            return this.prisma.store.findMany({ where: { companyId }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
         }
         if (scopeType === 'department') {
-            return this.prisma.department.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } });
+            return this.prisma.department.findMany({ where: { companyId }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
         }
         return [];
     }
@@ -236,10 +242,10 @@ export class ResponsibilitiesService {
         if (scopeType === 'application' && scopeId) throw new BadRequestException('Application-wide assignments cannot include a resource ID');
         if (scopeId && ['project', 'store', 'department'].includes(scopeType)) {
             const exists = scopeType === 'project'
-                ? await this.prisma.project.findUnique({ where: { id: scopeId }, select: { id: true } })
+                ? await this.prisma.project.findFirst({ where: { id: scopeId, ownerCompanyId: this.tenancy.currentCompanyId() || 'company_default' }, select: { id: true } })
                 : scopeType === 'store'
-                    ? await this.prisma.store.findUnique({ where: { id: scopeId }, select: { id: true } })
-                    : await this.prisma.department.findUnique({ where: { id: scopeId }, select: { id: true } });
+                    ? await this.prisma.store.findFirst({ where: { id: scopeId, companyId: this.tenancy.currentCompanyId() || 'company_default' }, select: { id: true } })
+                    : await this.prisma.department.findFirst({ where: { id: scopeId, companyId: this.tenancy.currentCompanyId() || 'company_default' }, select: { id: true } });
             if (!exists) throw new BadRequestException(`The selected ${scopeType} no longer exists`);
         }
         const user = await this.prisma.user.findUnique({ where: { id: userId } });

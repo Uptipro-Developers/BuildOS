@@ -40,7 +40,13 @@ export class ApprovalsPublicController {
 
     @Patch('approvals/:id')
     @Roles('admin', 'approver')
-    updateApproval(@Param('id') id: string, @Body() body: any) {
-        return this.svc.updateApproval(id, body);
+    updateApproval(@Param('id') id: string, @Body() body: any, @Req() req: Request) {
+        const user = req.user as any;
+        return this.svc.updateApproval(id, body, {
+            userId: String(user?.sub ?? user?.id ?? ''),
+            name: user?.name,
+            email: user?.email,
+            role: user?.role,
+        });
     }
 }

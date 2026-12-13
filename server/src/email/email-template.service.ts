@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /** Must match the key AdminExtrasService writes its settings row under. */
 const ADMIN_SETTINGS_KEY = 'admin-settings';
@@ -32,7 +33,7 @@ export interface ComposedEmail {
 export class EmailTemplateService {
     private readonly logger = new Logger(EmailTemplateService.name);
 
-    constructor(private prisma: PrismaService) {}
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
 
     /** The URL variables every template can use. */
     static readonly URL_VARIABLE_NAMES = ['app_url', 'login_url', 'ess_url'];
@@ -187,7 +188,7 @@ export class EmailTemplateService {
     ): Promise<ComposedEmail | null> {
         try {
             const row = await this.prisma.systemSetting.findUnique({
-                where: { key: ADMIN_SETTINGS_KEY },
+                where: { key: this.tenancy.settingsKey(ADMIN_SETTINGS_KEY) },
             });
             const settings = (row?.value ?? {}) as Record<string, any>;
             const configs = Array.isArray(settings.emailConfigs) ? settings.emailConfigs : [];

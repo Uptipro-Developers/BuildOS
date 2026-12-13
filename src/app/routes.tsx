@@ -11,6 +11,14 @@ import { SignupPage } from "./pages/auth/SignupPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { ActivateInvitePage } from "./pages/auth/ActivateInvitePage";
+import { CompanySetupPage } from "./pages/auth/CompanySetupPage";
+import { PlatformLoginPage } from "./pages/platform/PlatformLoginPage";
+import { PlatformLayout } from "./pages/platform/PlatformLayout";
+import { PlatformDashboardPage } from "./pages/platform/PlatformDashboardPage";
+import { PlatformCompaniesPage } from "./pages/platform/PlatformCompaniesPage";
+import { PlatformCompanyDetailPage } from "./pages/platform/PlatformCompanyDetailPage";
+import { PlatformAuditPage } from "./pages/platform/PlatformAuditPage";
+import { PlatformSettingsPage } from "./pages/platform/PlatformSettingsPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 
 // App Launcher
@@ -217,6 +225,20 @@ export const router = createBrowserRouter([
     // Rendered while lazy route modules load on initial hydration.
     HydrateFallback: () => null,
     children: [
+      { path: "platform/login", Component: PlatformLoginPage },
+      { path: "company-setup", Component: CompanySetupPage },
+      {
+        path: "platform",
+        Component: PlatformLayout,
+        children: [
+          { index: true, element: <Navigate to="dashboard" replace /> },
+          { path: "dashboard", Component: PlatformDashboardPage },
+          { path: "companies", Component: PlatformCompaniesPage },
+          { path: "companies/:id", Component: PlatformCompanyDetailPage },
+          { path: "audit-logs", Component: PlatformAuditPage },
+          { path: "settings", Component: PlatformSettingsPage },
+        ],
+      },
       {
         path: "auth",
         Component: AuthLayout,

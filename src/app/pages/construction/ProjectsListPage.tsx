@@ -16,6 +16,7 @@ import {
   Clock,
   XCircle,
   ArrowUpDown,
+  Share2,
 } from "lucide-react";
 import {
   fmtCurrency,
@@ -27,7 +28,9 @@ import {
 } from "./mockData";
 import type { Project, ContractType } from "./types";
 import { useResources } from "../../contexts/ResourceContext";
-import { fetchConstructionProjects, createConstructionProject } from "../../api/projects";
+import { fetchConstructionProjects, createConstructionProject, shareProjectWithCompany } from "../../api/projects";
+import { listCompanyDirectory, type CompanyDirectoryEntry } from "../../api/companies";
+import { getProjectSetup } from "../../api/project-setup";
 import { fetchEmployees } from "../../api/employees";
 import { setProjectsCache, upsertProjectCache } from "./projectStore";
 import { createStakeholder, inviteStakeholderPartner } from "../../api/stakeholders";
@@ -106,7 +109,7 @@ export function ProjectsListPage() {
     "All",
   );
   const [clusterFilter, setClusterFilter] = useState<string>("All");
-  const [accessFilter, setAccessFilter] = useState<"All" | "Owned" | "Shared">("All");
+  const [accessFilter, setAccessFilter] = useState<"Owned" | "SharedWithUs" | "SharedByUs">("Owned");
   // The create form offered three hardcoded sample names, so a project could
   // not be assigned to a real cluster.
   const [clusterCatalogue, setClusterCatalogue] = useState<Cluster[]>([]);
@@ -122,6 +125,53 @@ export function ProjectsListPage() {
   const [projectPartners, setProjectPartners] = useState<
     { category: string; contractorId: string; task: string }[]
   >([]);
+  const [shareProject, setShareProject] = useState<Project | null>(null);
+  const [companyDirectory, setCompanyDirectory] = useState<CompanyDirectoryEntry[]>([]);
+  const [shareCompanyId, setShareCompanyId] = useState("");
+  const [shareTasks, setShareTasks] = useState<{ id: string; name: string }[]>([]);
+  const [shareTaskIds, setShareTaskIds] = useState<string[]>([]);
+  const [sharing, setSharing] = useState(false);
+
+  async function openCompanyShare(project: Project) {
+    setShareProject(project);
+    setShareCompanyId("");
+    setShareTaskIds([]);
+    try {
+      const [companies, setup] = await Promise.all([
+        listCompanyDirectory(),
+        getProjectSetup(project.id),
+      ]);
+      setCompanyDirectory(companies);
+      const tasks = Array.isArray((setup?.schedule as any)?.tasks)
+        ? (setup!.schedule as any).tasks
+        : [];
+      setShareTasks(tasks.filter((task: any) => task?.id && task?.name).map((task: any) => ({ id: String(task.id), name: String(task.name) })));
+    } catch (err) {
+      toast.error((err as Error)?.message || "Could not load company sharing options.");
+    }
+  }
+
+  async function submitCompanyShare() {
+    if (!shareProject || !shareCompanyId || shareTaskIds.length === 0) return;
+    setSharing(true);
+    try {
+      await shareProjectWithCompany(shareProject.id, { receivingCompanyId: shareCompanyId, taskIds: shareTaskIds });
+      const company = companyDirectory.find((row) => row.id === shareCompanyId);
+      setProjectList((rows) => rows.map((project) => project.id === shareProject.id ? {
+        ...project,
+        isSharedByUs: true,
+        sharedWithCompanies: company
+          ? [...(project.sharedWithCompanies ?? []).filter((row) => row.id !== company.id), company]
+          : project.sharedWithCompanies,
+      } : project));
+      toast.success(`Project tasks shared with ${company?.name ?? "the selected company"}.`);
+      setShareProject(null);
+    } catch (err) {
+      toast.error((err as Error)?.message || "Could not share the project.");
+    } finally {
+      setSharing(false);
+    }
+  }
 
   // Load employees for the Project Manager dropdown.
   useEffect(() => {
@@ -193,7 +243,9 @@ export function ProjectsListPage() {
       return false;
     if (statusFilter !== "All" && p.status !== statusFilter) return false;
     if (clusterFilter !== "All" && p.clusterId !== clusterFilter) return false;
-    if (accessFilter !== "All" && p.accessType !== accessFilter) return false;
+    if (accessFilter === "Owned" && p.accessType !== "Owned") return false;
+    if (accessFilter === "SharedWithUs" && p.accessType !== "SharedWithUs" && p.accessType !== "Shared") return false;
+    if (accessFilter === "SharedByUs" && !p.isSharedByUs) return false;
     return true;
   });
 
@@ -255,6 +307,36 @@ export function ProjectsListPage() {
         )}
       </div>
 
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {([
+          { key: "Owned", label: "Owned Projects", description: "Projects created and controlled by your company", color: "amber" },
+          { key: "SharedWithUs", label: "Shared with Us", description: "Task-scoped projects received from other companies", color: "blue" },
+          { key: "SharedByUs", label: "Shared by Us", description: "Owned projects with work shared externally", color: "orange" },
+        ] as const).map((tab) => {
+          const count = projectList.filter((project) =>
+            tab.key === "Owned"
+              ? project.accessType === "Owned"
+              : tab.key === "SharedWithUs"
+                ? project.accessType === "SharedWithUs" || project.accessType === "Shared"
+                : project.isSharedByUs,
+          ).length;
+          const active = accessFilter === tab.key;
+          return (
+            <button
+              key={tab.key}
+              onClick={() => setAccessFilter(tab.key)}
+              className={`rounded-xl border p-4 text-left transition-colors ${active ? "border-amber-400 bg-amber-50 ring-1 ring-amber-200" : "border-gray-200 bg-white hover:border-gray-300"}`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-semibold text-gray-900">{tab.label}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tab.color === "blue" ? "bg-blue-100 text-blue-700" : tab.color === "orange" ? "bg-orange-100 text-orange-700" : "bg-amber-100 text-amber-800"}`}>{count}</span>
+              </div>
+              <p className="mt-1 text-xs text-gray-500">{tab.description}</p>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -303,28 +385,12 @@ export function ProjectsListPage() {
               ))}
             </select>
           </div>
-          {projectList.some((project) => project.accessType) && (
-            <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">
-                Access
-              </label>
-              <select
-                value={accessFilter}
-                onChange={(e) => setAccessFilter(e.target.value as "All" | "Owned" | "Shared")}
-                className="border border-gray-300 rounded-md text-sm px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500"
-              >
-                <option value="All">All Projects</option>
-                <option value="Owned">Owned</option>
-                <option value="Shared">Shared</option>
-              </select>
-            </div>
-          )}
           <button
             onClick={() => {
               setClusterFilter("All");
               setSearch("");
               setStatusFilter("All");
-              setAccessFilter("All");
+              setAccessFilter("Owned");
             }}
             className="self-end text-xs font-medium hover:underline"
             style={{ color: "#E8973A" }}
@@ -379,8 +445,19 @@ export function ProjectsListPage() {
                       </p>
                       {p.accessType && (
                         <span className={`inline-flex mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${p.accessType === "Owned" ? "bg-amber-100 text-amber-800" : "bg-blue-100 text-blue-700"}`}>
-                          {p.accessType}
+                          {p.accessType === "Owned" ? "Owned" : "Shared with Us"}
                         </span>
+                      )}
+                      {p.isSharedByUs && (
+                        <span className="ml-1 inline-flex mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-orange-100 text-orange-700">
+                          Shared by Us
+                        </span>
+                      )}
+                      {p.accessType !== "Owned" && p.ownerCompany?.name && (
+                        <p className="mt-1 text-[11px] text-gray-500">Owner: {p.ownerCompany.name}</p>
+                      )}
+                      {p.isSharedByUs && (p.sharedWithCompanies?.length ?? 0) > 0 && (
+                        <p className="mt-1 text-[11px] text-gray-500">Shared with {p.sharedWithCompanies!.map((company) => company.name).join(", ")}</p>
                       )}
                       <div className="flex items-center gap-1 text-xs text-gray-400 mt-0.5">
                         <MapPin className="w-3 h-3" />
@@ -447,8 +524,17 @@ export function ProjectsListPage() {
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="relative">
+                      {p.accessType === "Owned" && (
+                        <button
+                          onClick={() => void openCompanyShare(p)}
+                          className="mr-1 p-1 rounded hover:bg-orange-50 text-gray-400 hover:text-orange-600"
+                          title="Share project tasks with another company"
+                        >
+                          <Share2 className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
-                        disabled={p.accessType === "Shared"}
+                        disabled={p.accessType === "Shared" || p.accessType === "SharedWithUs"}
                         onClick={() => setDeleteConfirmId(p.id)}
                         className="p-1 rounded hover:bg-gray-200 text-gray-400 hover:text-red-500 disabled:hidden"
                       >
@@ -515,6 +601,46 @@ export function ProjectsListPage() {
             </div>
           ) : null;
         })()}
+
+      {shareProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-gray-100 p-5">
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Share Project Tasks</h2>
+                <p className="mt-1 text-sm text-gray-500">{shareProject.name} remains owned by your company. The receiving company sees only the selected tasks.</p>
+              </div>
+              <button onClick={() => setShareProject(null)} className="text-xl text-gray-400 hover:text-gray-600">&times;</button>
+            </div>
+            <div className="space-y-5 p-5">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Receiving company</label>
+                <select value={shareCompanyId} onChange={(event) => setShareCompanyId(event.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
+                  <option value="">Select company</option>
+                  {companyDirectory.map((company) => <option key={company.id} value={company.id}>{company.name} ({company.companyCode})</option>)}
+                </select>
+                {companyDirectory.length === 0 && <p className="mt-1 text-xs text-amber-600">No other active company has been registered by the BuildOS platform administrator.</p>}
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700">Tasks to share</label>
+                <div className="max-h-60 space-y-2 overflow-y-auto rounded-lg border border-gray-200 p-3">
+                  {shareTasks.map((task) => (
+                    <label key={task.id} className="flex cursor-pointer items-center gap-3 rounded-md p-2 hover:bg-gray-50">
+                      <input type="checkbox" checked={shareTaskIds.includes(task.id)} onChange={(event) => setShareTaskIds((ids) => event.target.checked ? [...ids, task.id] : ids.filter((id) => id !== task.id))} />
+                      <span className="text-sm text-gray-700">{task.name}</span>
+                    </label>
+                  ))}
+                  {shareTasks.length === 0 && <p className="py-4 text-center text-sm text-gray-400">Create and save tasks in Schedule Builder before sharing this project.</p>}
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 border-t border-gray-100 p-5">
+              <button onClick={() => setShareProject(null)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700">Cancel</button>
+              <button onClick={() => void submitCompanyShare()} disabled={sharing || !shareCompanyId || shareTaskIds.length === 0} className="rounded-md bg-orange-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{sharing ? "Sharing..." : "Share Selected Tasks"}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showCreate && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">

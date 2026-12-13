@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { Roles, RequireApp } from '../auth/decorators';
 import { AdminExtrasService } from './admin-extras.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Controller()
 export class AdminPublicController {
-    constructor(private readonly svc: AdminExtrasService) { }
+    constructor(private readonly svc: AdminExtrasService, private readonly tenancy: TenancyService) { }
 
     /**
      * Shared lookup lists for form dropdowns — id/name pairs for projects,
@@ -23,8 +24,8 @@ export class AdminPublicController {
      * have. Authentication is still required via the global JWT guard.
      */
     @Get('reference-data')
-    getReferenceData() {
-        return this.svc.referenceData();
+    async getReferenceData(@Req() req: any) {
+        return this.svc.referenceData(await this.tenancy.companyId(req));
     }
 
     /**

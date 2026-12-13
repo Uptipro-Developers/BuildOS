@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ActivityHistoryService } from '../activity-history/activity-history.service';
 import { AdminExtrasService } from '../admin-extras/admin-extras.service';
 import { HrSetupService } from '../hr-extras/hr-setup.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /** Columns accepted from clients; everything else is dropped. */
 const EMPLOYEE_FIELDS = [
@@ -42,12 +43,26 @@ export class EmployeesService {
         private activityHistory: ActivityHistoryService,
         private adminExtras: AdminExtrasService,
         private hrSetup: HrSetupService,
+        private tenancy: TenancyService,
     ) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
+
+    private async assertDepartmentScope(departmentId: unknown) {
+        if (!departmentId) return;
+        const department = await this.prisma.department.findFirst({
+            where: { id: String(departmentId), companyId: this.companyId() },
+            select: { id: true },
+        });
+        if (!department) throw new BadRequestException('The selected department does not belong to your company.');
+    }
 
     /** Employment-type payroll rules are authoritative; clients only select the type. */
     private async applyEmploymentTypeDefaults(clean: Record<string, any>) {
         if (!clean.employmentType) return;
-        const row = await this.prisma.systemSetting.findUnique({ where: { key: 'hr-employment-types' } });
+        const row = await this.prisma.systemSetting.findUnique({
+            where: { key: this.tenancy.settingsKey('hr-employment-types') },
+        });
         const items = Array.isArray(row?.value) ? row.value as any[] : [];
         const selected = items.find((item) => normalizeEmploymentType(item?.name) === normalizeEmploymentType(clean.employmentType));
         if (!selected) return;
@@ -64,6 +79,7 @@ export class EmployeesService {
     findAll(status?: string, departmentId?: string) {
         return this.prisma.employee.findMany({
             where: {
+                companyId: this.companyId(),
                 ...(status ? { status: status as any } : {}),
                 ...(departmentId ? { departmentId } : {}),
             },
@@ -72,11 +88,13 @@ export class EmployeesService {
         });
     }
 
-    findOne(id: string) {
-        return this.prisma.employee.findUniqueOrThrow({
-            where: { id },
+    async findOne(id: string) {
+        const employee = await this.prisma.employee.findFirst({
+            where: { id, companyId: this.companyId() },
             include: { department: true, user: { select: { role: true } } },
         });
+        if (!employee) throw new NotFoundException('Employee not found');
+        return employee;
     }
 
     /**
@@ -87,8 +105,8 @@ export class EmployeesService {
      * and retirement age described nothing about anybody.
      */
     async employmentTerms(id: string) {
-        const employee = await this.prisma.employee.findUniqueOrThrow({
-            where: { id },
+        const employee = await this.prisma.employee.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             select: { id: true, dateHired: true, dateOfBirth: true },
         });
         const terms = await this.hrSetup.employmentTerms(employee);
@@ -100,13 +118,15 @@ export class EmployeesService {
         await this.applyEmploymentTypeDefaults(clean);
         if (!clean.departmentId && typeof data?.department === 'string' && data.department.trim()) {
             const department = await this.prisma.department.findFirst({
-                where: { name: { equals: data.department.trim(), mode: 'insensitive' } },
+                where: { companyId: this.companyId(), name: { equals: data.department.trim(), mode: 'insensitive' } },
             });
             if (department) clean.departmentId = department.id;
         }
+        await this.assertDepartmentScope(clean.departmentId);
         // Required columns without Prisma defaults.
         clean.phone = clean.phone ?? '';
         clean.dateHired = clean.dateHired ?? new Date();
+        clean.companyId = this.companyId();
         const employee = await this.prisma.employee.create({
             data: clean as any,
             include: { department: true, user: { select: { role: true } } },
@@ -142,10 +162,13 @@ export class EmployeesService {
         await this.applyEmploymentTypeDefaults(clean);
         if (!clean.departmentId && typeof data?.department === 'string' && data.department.trim()) {
             const department = await this.prisma.department.findFirst({
-                where: { name: { equals: data.department.trim(), mode: 'insensitive' } },
+                where: { companyId: this.companyId(), name: { equals: data.department.trim(), mode: 'insensitive' } },
             });
             if (department) clean.departmentId = department.id;
         }
+        await this.assertDepartmentScope(clean.departmentId);
+        const current = await this.prisma.employee.findFirst({ where: { id, companyId: this.companyId() }, select: { id: true } });
+        if (!current) throw new NotFoundException('Employee not found');
         const employee = await this.prisma.employee.update({
             where: { id },
             data: clean as any,
@@ -162,7 +185,7 @@ export class EmployeesService {
     }
 
     async remove(id: string) {
-        const employee = await this.prisma.employee.findUnique({ where: { id } });
+        const employee = await this.prisma.employee.findFirst({ where: { id, companyId: this.companyId() } });
         if (employee) {
             this.activityHistory.create({
                 userId: id,
@@ -172,15 +195,17 @@ export class EmployeesService {
                 description: `Employee profile deleted for ${employee.firstName} ${employee.lastName}`,
             }).catch(() => {});
         }
+        if (!employee) throw new NotFoundException('Employee not found.');
         return this.prisma.employee.delete({ where: { id } });
     }
 
-    listDocuments(employeeId: string) {
+    async listDocuments(employeeId: string) {
+        await this.prisma.employee.findFirstOrThrow({ where: { id: employeeId, companyId: this.companyId() } });
         return this.prisma.documentUpload.findMany({ where: { employeeId }, orderBy: { uploadedAt: 'desc' } });
     }
 
     async addDocument(employeeId: string, data: any) {
-        await this.prisma.employee.findUniqueOrThrow({ where: { id: employeeId } });
+        await this.prisma.employee.findFirstOrThrow({ where: { id: employeeId, companyId: this.companyId() } });
         const fileName = String(data?.fileName ?? '').trim();
         const fileUrl = String(data?.fileUrl ?? '');
         const documentType = String(data?.documentType ?? '').trim();
@@ -196,6 +221,7 @@ export class EmployeesService {
     }
 
     async updateDocument(employeeId: string, documentId: string, data: any) {
+        await this.prisma.employee.findFirstOrThrow({ where: { id: employeeId, companyId: this.companyId() } });
         const document = await this.prisma.documentUpload.findFirst({
             where: { id: documentId, employeeId },
         });
@@ -231,6 +257,7 @@ export class EmployeesService {
     }
 
     async deleteDocument(employeeId: string, documentId: string) {
+        await this.prisma.employee.findFirstOrThrow({ where: { id: employeeId, companyId: this.companyId() } });
         const document = await this.prisma.documentUpload.findFirst({ where: { id: documentId, employeeId } });
         if (!document) throw new NotFoundException('Employee document not found.');
         await this.prisma.documentUpload.delete({ where: { id: documentId } });

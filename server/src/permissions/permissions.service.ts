@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_PROCESS_CATALOG } from '../common/process-catalog';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /** Must match the key AdminExtrasService writes its settings row under. */
 const ADMIN_SETTINGS_KEY = 'admin-settings';
@@ -87,7 +88,7 @@ export interface EffectivePermissions {
 export class PermissionsService {
     private readonly logger = new Logger(PermissionsService.name);
 
-    constructor(private prisma: PrismaService) {}
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
 
     /**
      * A permission map covering only the actions a process supports.
@@ -176,7 +177,7 @@ export class PermissionsService {
 
         try {
             const row = await this.prisma.systemSetting.findUnique({
-                where: { key: ADMIN_SETTINGS_KEY },
+                where: { key: this.tenancy.settingsKey(ADMIN_SETTINGS_KEY) },
             });
             const value = row?.value as Record<string, any> | undefined;
             const custom = Array.isArray(value?.processCatalog) ? value!.processCatalog : [];
@@ -214,13 +215,14 @@ export class PermissionsService {
     async resolveForUser(userId: string): Promise<EffectivePermissions> {
         const user = await this.prisma.user.findUnique({
             where: { id: userId },
-            select: { id: true, role: true, assignedApps: true, permissionOverrides: true },
+            select: { id: true, companyId: true, role: true, assignedApps: true, permissionOverrides: true },
         });
         if (!user) throw new Error(`User ${userId} not found`);
 
         const roleName = String(user.role ?? '').trim();
         const canonical = roleName.toLowerCase().replace(/[\s_-]+/g, '');
         const roles = await this.prisma.appRole.findMany({
+            where: { companyId: user.companyId || 'company_default' },
             select: { name: true, isSuper: true, appScope: true, inheritedRoles: true },
         });
         const role = roles.find(
@@ -508,6 +510,7 @@ export class PermissionsService {
      */
     async seedRoleProcessDefaults(): Promise<{ seeded: string[] }> {
         const roles = await this.prisma.appRole.findMany({
+            where: { companyId: this.tenancy.currentCompanyId?.() || 'company_default' },
             select: { id: true, name: true, isSuper: true, appScope: true, inheritedRoles: true },
         });
         const { byApp: processApps, actionsOf } = await this.loadCatalog();

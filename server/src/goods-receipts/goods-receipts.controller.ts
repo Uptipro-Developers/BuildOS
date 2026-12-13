@@ -36,8 +36,8 @@ export class GoodsReceiptsController {
      */
     @Post()
     @RequiresProcess('p_goods_receipt', 'create')
-    open(@Body() body: any) {
-        return this.goodsReceipts.openForOrder(body?.purchaseOrderId);
+    open(@Body() body: any, @Req() req: Request) {
+        return this.goodsReceipts.openForOrder(body?.purchaseOrderId, this.identity(req)?.userId);
     }
 
     // Update Record / Edit Record / Record Remaining Delivery all post here —

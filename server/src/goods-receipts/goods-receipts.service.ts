@@ -4,6 +4,7 @@ import { NumberingService } from '../numbering/numbering.service';
 import { NotificationDispatchService } from '../notifications/notification-dispatch.service';
 import { MailQueueService } from '../queue/mail-queue.service';
 import { PermissionsService } from '../permissions/permissions.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 interface ReceiveLine {
     material: string;
@@ -41,11 +42,13 @@ export class GoodsReceiptsService {
         private notifications: NotificationDispatchService,
         private mailQueue: MailQueueService,
         private permissions: PermissionsService,
+        private tenancy: TenancyService,
     ) { }
 
     async findAll(status?: string, forUser?: { userId?: string; name?: string; email?: string; role?: string }) {
+        const companyId = await this.companyFor(forUser);
         const rows = await this.prisma.goodsReceipt.findMany({
-            where: status ? { status } : {},
+            where: { ...(companyId ? { companyId } : {}), ...(status ? { status } : {}) },
             include: GRN_INCLUDE,
             orderBy: { receivedDate: 'desc' },
         });
@@ -53,10 +56,12 @@ export class GoodsReceiptsService {
     }
 
     async findOne(id: string, forUser?: { userId?: string; name?: string; email?: string; role?: string }) {
-        const row = await this.prisma.goodsReceipt.findUniqueOrThrow({
-            where: { id },
+        const companyId = await this.companyFor(forUser);
+        const row = await this.prisma.goodsReceipt.findFirst({
+            where: { id, ...(companyId ? { companyId } : {}) },
             include: { items: true, deliveryLogs: { orderBy: { sentAt: 'desc' } }, purchaseOrder: { include: { supplier: true } } },
         });
+        if (!row) throw new NotFoundException('Goods receipt not found');
         return { ...row, canDecide: row.status === 'pending_approval' };
     }
 
@@ -68,9 +73,10 @@ export class GoodsReceiptsService {
      * and nobody should have to key the order in again by hand. Idempotent, so a
      * re-confirm cannot open a second receipt for the same order.
      */
-    async openForOrder(purchaseOrderId: string) {
+    async openForOrder(purchaseOrderId: string, userId?: string) {
+        const requestedCompanyId = userId ? await this.tenancy.companyIdForUser(userId) : undefined;
         const existing = await this.prisma.goodsReceipt.findFirst({
-            where: { purchaseOrderId, status: 'pending' },
+            where: { purchaseOrderId, ...(requestedCompanyId ? { companyId: requestedCompanyId } : {}), status: 'pending' },
             include: { items: true },
         });
         if (existing) return existing;
@@ -80,10 +86,12 @@ export class GoodsReceiptsService {
             include: { supplier: true, items: true },
         });
         if (!po) throw new NotFoundException('Purchase order not found');
+        if (requestedCompanyId && po.companyId !== requestedCompanyId) throw new NotFoundException('Purchase order not found');
 
         const { reference } = await this.numbering.allocate('GoodsReceipt');
         const grn = await this.prisma.goodsReceipt.create({
             data: {
+                companyId: po.companyId,
                 reference,
                 purchaseOrderId: po.id,
                 poRef: po.poRef ?? po.id,
@@ -117,6 +125,10 @@ export class GoodsReceiptsService {
             vars: { reference, poRef: grn.poRef ?? '' },
         });
         return grn;
+    }
+
+    private async companyFor(forUser?: { userId?: string }) {
+        return forUser?.userId ? this.tenancy.companyIdForUser(forUser.userId) : undefined;
     }
 
     // ── Identity / approver resolution ──────────────────────────────────────
@@ -157,7 +169,7 @@ export class GoodsReceiptsService {
 
     /** Every approver a Goods Receipt workflow names, across single/group/tier shapes. */
     private async namedApprovers(): Promise<string[]> {
-        const row = await this.prisma.systemSetting.findUnique({ where: { key: 'admin-settings' } }).catch(() => null);
+        const row = await this.prisma.systemSetting.findUnique({ where: { key: this.tenancy.settingsKey('admin-settings') } }).catch(() => null);
         const value = row?.value && typeof row.value === 'object' && !Array.isArray(row.value) ? (row.value as any) : {};
         const workflows = Array.isArray(value.processWorkflows) ? value.processWorkflows : [];
         const workflow = workflows.find((w: any) => w?.processId === PROCESS_ID);
@@ -597,6 +609,7 @@ export class GoodsReceiptsService {
 
         await this.prisma.purchaseInvoice.create({
             data: {
+                companyId: grn.companyId,
                 invoiceNo,
                 poRef: po.poRef ?? po.id,
                 supplierName: po.supplier?.name ?? 'Unknown supplier',
@@ -775,7 +788,7 @@ export class GoodsReceiptsService {
         if (!(this.prisma as any).storeItem?.findUnique) return;
         const item = await this.prisma.storeItem.findUnique({ where: { id: itemId } });
         if (!item) return;
-        const settings = await this.prisma.systemSetting.findUnique({ where: { key: 'admin-settings' } }).catch(() => null);
+        const settings = await this.prisma.systemSetting.findUnique({ where: { key: this.tenancy.settingsKey('admin-settings') } }).catch(() => null);
         const rows = Array.isArray((settings?.value as any)?.storeThresholds) ? (settings!.value as any).storeThresholds : [];
         const defaults = rows.find((row: any) => String(row.storeName ?? '').trim().toLowerCase() === storeName.trim().toLowerCase());
         const percent = String(defaults?.unit ?? '').trim() === '%';

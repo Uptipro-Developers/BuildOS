@@ -1,8 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProcurementRequestsService } from '../procurement-requests/procurement-requests.service';
 import { NotificationDispatchService } from '../notifications/notification-dispatch.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /** Must match the key AdminExtrasService writes its settings row under. */
 const ADMIN_SETTINGS_KEY = 'admin-settings';
@@ -27,18 +28,20 @@ export class MaterialsService {
         private prisma: PrismaService,
         private procurementRequests: ProcurementRequestsService,
         private notifications: NotificationDispatchService,
+        private tenancy: TenancyService,
     ) { }
 
     // ── Materials ──
-    async findAllMaterials(search?: string, category?: string) {
+    async findAllMaterials(companyId: string, search?: string, category?: string) {
         const materials = await this.prisma.material.findMany({
             where: {
+                companyId,
                 ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
                 ...(category && category !== 'All' ? { category } : {}),
             },
             orderBy: { name: 'asc' },
         });
-        const storeItems = await this.prisma.storeItem.findMany({
+        const storeItems = await this.prisma.storeItem.findMany({ where: { store: { companyId } },
             select: { materialName: true, qty: true, reservedQty: true },
         });
         const totals = new Map<string, { totalQty: number; reservedQty: number }>();
@@ -63,16 +66,19 @@ export class MaterialsService {
         });
     }
 
-    findMaterial(id: string) {
-        return this.prisma.material.findUniqueOrThrow({ where: { id } });
+    async findMaterial(id: string, companyId?: string) {
+        const material = await this.prisma.material.findFirst({ where: { id, ...(companyId ? { companyId } : {}) } });
+        if (!material) throw new NotFoundException('Material not found');
+        return material;
     }
 
-    createMaterial(data: any) {
-        return this.prisma.material.create({ data });
+    createMaterial(data: any, companyId: string) {
+        return this.prisma.material.create({ data: { ...data, companyId } });
     }
 
-    async updateMaterial(id: string, data: any, actor?: { userId?: string; name?: string; email?: string }) {
-        const existing = await this.prisma.material.findUniqueOrThrow({ where: { id } });
+    async updateMaterial(id: string, data: any, actor: { userId?: string; name?: string; email?: string } | undefined, companyId: string) {
+        const existing = await this.prisma.material.findFirst({ where: { id, companyId } });
+        if (!existing) throw new NotFoundException('Material not found');
         const { reason, ...proposed } = data ?? {};
         const blocked = ['totalQty', 'availableQty', 'reservedQty'];
         if (blocked.some((field) => proposed[field] !== undefined && Number(proposed[field]) !== Number((existing as any)[field]))) {
@@ -83,6 +89,7 @@ export class MaterialsService {
         if (Object.keys(changes).length === 0) return existing;
         const amendment = await this.prisma.materialAmendment.create({
             data: {
+                companyId,
                 entityType: 'Material', entityId: id, materialName: existing.name,
                 oldValue: existing as any, proposedValue: changes as any,
                 reason: String(reason ?? '').trim() || null,
@@ -100,8 +107,9 @@ export class MaterialsService {
         return { ...existing, amendmentId: amendment.id, amendmentStatus: 'pending' };
     }
 
-    async submitMaterialAmendment(id: string, data: any, actor?: { userId?: string; name?: string; email?: string }) {
-        const material = await this.prisma.material.findUniqueOrThrow({ where: { id } });
+    async submitMaterialAmendment(id: string, data: any, actor: { userId?: string; name?: string; email?: string } | undefined, companyId: string) {
+        const material = await this.prisma.material.findFirst({ where: { id, companyId } });
+        if (!material) throw new NotFoundException('Material not found');
         const proposedMaterial = data?.materialChanges ?? {};
         const blocked = new Set(['id', 'totalQty', 'availableQty', 'reservedQty', 'createdAt', 'updatedAt', 'effectiveStatus']);
         const catalogue = Object.fromEntries(Object.entries(proposedMaterial).filter(([key, value]) =>
@@ -130,6 +138,7 @@ export class MaterialsService {
         const reason = String(data?.reason ?? '').trim();
         if (!reason) throw new BadRequestException('Enter a reason for the proposed changes.');
         const amendment = await this.prisma.materialAmendment.create({ data: {
+            companyId,
             entityType: 'MaterialBatch', entityId: id, materialName: material.name,
             oldValue: { catalogue: material, storeChanges: storeChanges.map((change: any) => ({ ...change, qty: change.oldQty })) } as any,
             proposedValue: { catalogue, storeChanges } as any,
@@ -143,14 +152,16 @@ export class MaterialsService {
         return { ...material, amendmentId: amendment.id, amendmentStatus: 'pending' };
     }
 
-    deleteMaterial(id: string) {
+    async deleteMaterial(id: string, companyId: string) {
+        const material = await this.prisma.material.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!material) throw new NotFoundException('Material not found');
         return this.prisma.material.delete({ where: { id } });
     }
 
     // ── Stores ──
-    async findAllStores(type?: string, storeIds?: string[] | null) {
+    async findAllStores(type?: string, storeIds?: string[] | null, companyId?: string) {
         const stores = await this.prisma.store.findMany({
-            where: { ...(type ? { type } : {}), ...(storeIds ? { id: { in: storeIds } } : {}) },
+            where: { ...(companyId ? { companyId } : {}), ...(type ? { type } : {}), ...(storeIds ? { id: { in: storeIds } } : {}) },
             include: { storeItems: true },
             orderBy: { name: 'asc' },
         });
@@ -163,11 +174,12 @@ export class MaterialsService {
         }));
     }
 
-    async findStore(id: string) {
-        const store = await this.prisma.store.findUniqueOrThrow({
-            where: { id },
+    async findStore(id: string, companyId?: string) {
+        const store = await this.prisma.store.findFirst({
+            where: { id, ...(companyId ? { companyId } : {}) },
             include: { storeItems: true },
         });
+        if (!store) throw new NotFoundException('Store not found');
         return {
             ...store,
             storeItems: await this.withEffectiveThresholds(store.storeItems),
@@ -183,9 +195,9 @@ export class MaterialsService {
      * limit could be exceeded by any client that skipped the form. `Store.type`
      * carries the level name the cap is keyed on.
      */
-    async createStore(data: any) {
+    async createStore(data: any, companyId: string) {
         await this.assertStoreLevelCapacity(String(data?.type ?? ''));
-        return this.prisma.store.create({ data });
+        return this.prisma.store.create({ data: { ...data, companyId } });
     }
 
     /** Refuses when the configured maximum for a store level is already reached. */
@@ -196,7 +208,7 @@ export class MaterialsService {
         let levels: any[] = [];
         try {
             const row = await this.prisma.systemSetting.findUnique({
-                where: { key: ADMIN_SETTINGS_KEY },
+                where: { key: this.tenancy.settingsKey(ADMIN_SETTINGS_KEY) },
             });
             const value = row?.value as Record<string, any> | undefined;
             levels = Array.isArray(value?.storeLevels) ? value!.storeLevels : [];
@@ -214,7 +226,7 @@ export class MaterialsService {
         if (!Number.isFinite(cap) || cap <= 0) return;
 
         const existing = await this.prisma.store.count({
-            where: { type: { equals: level, mode: 'insensitive' } },
+            where: { companyId: this.tenancy.currentCompanyId() || 'company_default', type: { equals: level, mode: 'insensitive' } },
         });
         if (existing >= cap) {
             throw new BadRequestException(
@@ -223,26 +235,31 @@ export class MaterialsService {
         }
     }
 
-    updateStore(id: string, data: any) {
-        return this.prisma.store.update({ where: { id }, data });
+    async updateStore(id: string, data: any, companyId: string) {
+        const store = await this.prisma.store.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!store) throw new NotFoundException('Store not found');
+        const { companyId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.store.update({ where: { id }, data: safeData });
     }
 
-    deleteStore(id: string) {
+    async deleteStore(id: string, companyId: string) {
+        const store = await this.prisma.store.findFirst({ where: { id, companyId }, select: { id: true } });
+        if (!store) throw new NotFoundException('Store not found');
         return this.prisma.store.delete({ where: { id } });
     }
 
     // ── Store Items ──
-    async findAllStoreItems(storeIds?: string[] | null) {
+    async findAllStoreItems(storeIds?: string[] | null, companyId?: string) {
         const items = await this.prisma.storeItem.findMany({
-            where: storeIds ? { storeId: { in: storeIds } } : {},
+            where: { ...(storeIds ? { storeId: { in: storeIds } } : {}), ...(companyId ? { store: { companyId } } : {}) },
             orderBy: { materialName: 'asc' },
         });
         return this.withEffectiveThresholds(items);
     }
 
-    async findStoreItems(storeId: string) {
+    async findStoreItems(storeId: string, companyId?: string) {
         const items = await this.prisma.storeItem.findMany({
-            where: { storeId },
+            where: { storeId, ...(companyId ? { store: { companyId } } : {}) },
             orderBy: { materialName: 'asc' },
         });
         return this.withEffectiveThresholds(items);
@@ -276,6 +293,7 @@ export class MaterialsService {
             }});
             const opening = Number(item.qty ?? 0);
             await tx.stockMovement.create({ data: {
+                companyId: store.companyId,
                 type: 'opening_balance', materialName: item.materialName, unit: item.unit, qty: opening,
                 storeName: store?.name ?? 'Store', storeId: item.storeId, createdBy: 'Initial setup',
                 qtyBefore: 0, qtyAfter: opening, direction: 'increase', status: 'posted',
@@ -291,8 +309,9 @@ export class MaterialsService {
         return (await this.withEffectiveThresholds([created]))[0];
     }
 
-    async updateStoreItem(id: string, data: any, actor?: { userId?: string; name?: string; email?: string }) {
-        const existing = await this.prisma.storeItem.findUniqueOrThrow({ where: { id } });
+    async updateStoreItem(id: string, data: any, actor?: { userId?: string; name?: string; email?: string }, companyId?: string) {
+        const existing = await this.prisma.storeItem.findFirst({ where: { id, ...(companyId ? { store: { companyId } } : {}) } });
+        if (!existing) throw new NotFoundException('Store item not found');
         if (data?.qty !== undefined && (!Number.isFinite(Number(data.qty)) || Number(data.qty) < 0)) {
             throw new BadRequestException('Store quantity must be zero or greater.');
         }
@@ -306,6 +325,7 @@ export class MaterialsService {
         const store = await this.prisma.store.findUnique({ where: { id: existing.storeId } });
         const amendment = await this.prisma.materialAmendment.create({
             data: {
+                companyId,
                 entityType: 'StoreItem', entityId: id, materialName: existing.materialName,
                 storeId: existing.storeId, storeName: store?.name ?? null,
                 oldValue: existing as any, proposedValue: changes as any,
@@ -322,7 +342,9 @@ export class MaterialsService {
         return { ...(await this.withEffectiveThresholds([existing]))[0], amendmentId: amendment.id, amendmentStatus: 'pending' };
     }
 
-    deleteStoreItem(id: string) {
+    async deleteStoreItem(id: string, companyId?: string) {
+        const item = await this.prisma.storeItem.findFirst({ where: { id, ...(companyId ? { store: { companyId } } : {}) }, select: { id: true } });
+        if (!item) throw new NotFoundException('Store item not found');
         return this.prisma.storeItem.delete({ where: { id } });
     }
 
@@ -344,7 +366,7 @@ export class MaterialsService {
         const storeIds = [...new Set(items.map((item) => item.storeId).filter(Boolean))] as string[];
         const stores = storeIds.length ? await this.prisma.store.findMany({ where: { id: { in: storeIds } }, select: { id: true, name: true } }) : [];
         const storeNameById = new Map(stores.map((store) => [store.id, store.name]));
-        const settings = await this.prisma.systemSetting.findUnique({ where: { key: ADMIN_SETTINGS_KEY } }).catch(() => null);
+        const settings = await this.prisma.systemSetting.findUnique({ where: { key: this.tenancy.settingsKey(ADMIN_SETTINGS_KEY) } }).catch(() => null);
         const configured = Array.isArray((settings?.value as any)?.storeThresholds) ? (settings!.value as any).storeThresholds : [];
         const defaults = new Map<string, any>(configured.map((row: any) => [String(row.storeName ?? '').trim().toLowerCase(), row]));
         return items.map((item: any) => {
@@ -363,20 +385,29 @@ export class MaterialsService {
     }
 
     // ── Stock Movements ──
-    findAllMovements(storeId?: string, storeIds?: string[] | null) {
+    findAllMovements(storeId?: string, storeIds?: string[] | null, companyId?: string) {
         return this.prisma.stockMovement.findMany({
-            where: storeId ? { storeId } : storeIds ? { storeId: { in: storeIds } } : {},
+            where: {
+                ...(companyId ? { companyId } : {}),
+                ...(storeId ? { storeId } : storeIds ? { storeId: { in: storeIds } } : {}),
+            },
             orderBy: { date: 'desc' },
         });
     }
 
-    async createMovement(data: any, actor?: { userId?: string; name?: string; email?: string }) {
+    async createMovement(data: any, actor?: { userId?: string; name?: string; email?: string }, companyId?: string) {
         const storeId = String(data?.storeId ?? '').trim();
         if (!storeId) throw new BadRequestException('A store is required for a stock movement');
+        const store = await this.prisma.store.findFirst({
+            where: { id: storeId, ...(companyId ? { companyId } : {}) },
+            select: { id: true, companyId: true },
+        });
+        if (!store) throw new BadRequestException('The selected store does not belong to your company');
         const quantity = Number(data?.qty);
         if (!Number.isFinite(quantity) || quantity <= 0) throw new BadRequestException('Quantity must be greater than zero');
         const type = String(data?.type ?? '').trim().toLowerCase();
         const movementInput = {
+            companyId: companyId ?? store.companyId,
             materialName: String(data?.materialName ?? '').trim(),
             unit: String(data?.unit ?? '').trim(),
             qty: quantity,
@@ -397,7 +428,7 @@ export class MaterialsService {
                 fromStoreId: storeId, fromStoreName: data.storeName, toStoreId, toStoreName,
                 items: [{ materialName: data.materialName, qty: quantity, unit: data.unit }],
                 requestedBy: actor?.name || actor?.email || data.createdBy || 'Unknown user', approvedBy: actor?.name || actor?.email || null, notes: data.notes,
-            });
+            }, companyId ?? store.companyId ?? undefined);
             const source = await this.prisma.storeItem.findFirst({ where: { storeId, materialName: data.materialName } });
             return this.prisma.stockMovement.create({ data: {
                 ...movementInput, reference: transfer.reference, type: 'transfer_initiated', qtyBefore: source?.qty ?? 0,
@@ -414,6 +445,7 @@ export class MaterialsService {
                 qtyBefore: item.qty, qtyAfter: item.qty, direction, status: 'pending_approval',
             }});
             const amendment = await this.prisma.materialAmendment.create({ data: {
+                companyId: companyId ?? store.companyId,
                 entityType: 'StockAdjustment', entityId: item.id, materialName: item.materialName,
                 storeId, storeName: data.storeName, oldValue: { qty: item.qty },
                 proposedValue: { movementId: movement.id, quantity, direction, reference: data.reference ?? null },
@@ -458,19 +490,24 @@ export class MaterialsService {
     }
 
     // ── Stock Transfers ──
-    findAllTransfers() {
-        return this.prisma.stockTransfer.findMany({ orderBy: { requestDate: 'desc' } });
+    findAllTransfers(companyId?: string) {
+        return this.prisma.stockTransfer.findMany({ where: companyId ? { companyId } : {}, orderBy: { requestDate: 'desc' } });
     }
 
-    findTransfer(id: string) {
-        return this.prisma.stockTransfer.findUniqueOrThrow({ where: { id } });
+    findTransfer(id: string, companyId?: string) {
+        return this.prisma.stockTransfer.findFirstOrThrow({ where: { id, ...(companyId ? { companyId } : {}) } });
     }
 
-    async createTransfer(data: any) {
+    async createTransfer(data: any, companyId?: string) {
         const ref = `TRF-${Date.now()}`;
         if (!data?.fromStoreId || !data?.toStoreId) throw new BadRequestException('Choose both the sending and receiving stores.');
         if (data.fromStoreId === data.toStoreId) throw new BadRequestException('The sending and receiving stores must be different.');
-        const transfer = await this.prisma.stockTransfer.create({ data: { ...data, reference: ref, status: 'In Transit' } });
+        const stores = await this.prisma.store.findMany({
+            where: { id: { in: [data.fromStoreId, data.toStoreId] }, ...(companyId ? { companyId } : {}) },
+            select: { id: true },
+        });
+        if (stores.length !== 2) throw new BadRequestException('Both stores must belong to your company.');
+        const transfer = await this.prisma.stockTransfer.create({ data: { ...data, companyId, reference: ref, status: 'In Transit' } });
         const dueAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
         await this.prisma.storeGrnCopy.createMany({ data: [
             { reference: `${ref}-SEND`, movementReference: ref, movementType: 'transfer', copyType: 'sending', storeId: transfer.fromStoreId, storeName: transfer.fromStoreName, counterpartName: transfer.toStoreName, items: transfer.items as any, status: 'issued', dueAt },
@@ -516,7 +553,7 @@ export class MaterialsService {
             const transfer = await this.prisma.stockTransfer.findUnique({ where: { reference: copy.movementReference } });
             if (!transfer) throw new BadRequestException('The linked stock transfer no longer exists.');
             await this.prisma.stockTransfer.update({ where: { id: transfer.id }, data: { items } });
-            await this.updateTransfer(transfer.id, { status: 'Completed', completedBy: actor?.name || actor?.email });
+            await this.updateTransfer(transfer.id, { status: 'Completed', completedBy: actor?.name || actor?.email }, transfer.companyId ?? undefined);
         }
         if (copy.movementType === 'procurement') {
             const grn = await this.prisma.goodsReceipt.findUnique({ where: { reference: copy.movementReference } });
@@ -538,6 +575,7 @@ export class MaterialsService {
                     } });
                     if (catalogue) await tx.material.update({ where: { id: catalogue.id }, data: { totalQty: catalogue.totalQty + qty, availableQty: catalogue.availableQty + qty } });
                     await tx.stockMovement.create({ data: {
+                        companyId: grn.companyId,
                         type: 'incoming', materialName, unit: String(line.unit ?? stock.unit), qty, storeName: copy.storeName, storeId: copy.storeId,
                         reference: copy.movementReference, createdBy: actor?.name || actor?.email || 'Store representative', qtyBefore: before, qtyAfter: before + qty,
                         direction: 'increase', status: 'posted', relatedType: 'GoodsReceipt', relatedId: grn.id, notes: `Store GRN ${copy.reference} acknowledged`,
@@ -562,9 +600,9 @@ export class MaterialsService {
         });
     }
 
-    async updateTransfer(id: string, data: any) {
+    async updateTransfer(id: string, data: any, companyId?: string) {
         const transfer = await this.prisma.stockTransfer.findFirst({
-            where: { OR: [{ id }, { reference: id }] },
+            where: { ...(companyId ? { companyId } : {}), OR: [{ id }, { reference: id }] },
         });
         if (!transfer) throw new BadRequestException('Stock transfer not found');
 
@@ -618,6 +656,7 @@ export class MaterialsService {
                         reservedQty: Math.max(0, source.reservedQty - reservedForLine),
                     } });
                     await tx.stockMovement.create({ data: {
+                        companyId: transfer.companyId,
                         type: 'transfer_out', materialName: line.materialName, unit: line.unit || source.unit, qty,
                         storeName: transfer.fromStoreName, storeId: transfer.fromStoreId, reference: transfer.reference,
                         createdBy: data?.completedBy || transfer.approvedBy || transfer.requestedBy,
@@ -632,6 +671,7 @@ export class MaterialsService {
                             const destinationAfter = destination.qty + qty;
                             const updatedDestination = await tx.storeItem.update({ where: { id: destination.id }, data: { qty: destinationAfter } });
                             await tx.stockMovement.create({ data: {
+                                companyId: transfer.companyId,
                                 type: 'transfer_in', materialName: line.materialName, unit: line.unit || destination.unit, qty,
                                 storeName: transfer.toStoreName, storeId: transfer.toStoreId, reference: transfer.reference,
                                 createdBy: data?.completedBy || transfer.approvedBy || transfer.requestedBy,
@@ -647,6 +687,7 @@ export class MaterialsService {
                                 unitCost: source.unitCost, lowStockThreshold: null, outOfStockThreshold: null,
                             }});
                             await tx.stockMovement.create({ data: {
+                                companyId: transfer.companyId,
                                 type: 'transfer_in', materialName: line.materialName, unit: line.unit || source.unit, qty,
                                 storeName: transfer.toStoreName, storeId: transfer.toStoreId, reference: transfer.reference,
                                 createdBy: data?.completedBy || transfer.approvedBy || transfer.requestedBy,
@@ -694,7 +735,7 @@ export class MaterialsService {
     }
 
     // ── Material Requests ──
-    findAllRequests(status?: string, storeIds?: string[] | null, projectIds?: string[] | null) {
+    findAllRequests(status?: string, storeIds?: string[] | null, projectIds?: string[] | null, companyId?: string) {
         const scoped = storeIds !== null && storeIds !== undefined || projectIds !== null && projectIds !== undefined;
         const scopeFilters = [
             ...(storeIds?.length ? [{ storeId: { in: storeIds } }] : []),
@@ -702,6 +743,7 @@ export class MaterialsService {
         ];
         return this.prisma.materialRequest.findMany({
             where: {
+                ...(companyId ? { companyId } : {}),
                 ...(status ? { status } : {}),
                 ...(scoped ? { OR: scopeFilters.length ? scopeFilters : [{ id: { in: [] } }] } : {}),
             },
@@ -709,11 +751,11 @@ export class MaterialsService {
         });
     }
 
-    findRequest(id: string) {
-        return this.prisma.materialRequest.findUniqueOrThrow({ where: { id } });
+    findRequest(id: string, companyId?: string) {
+        return this.prisma.materialRequest.findFirstOrThrow({ where: { id, ...(companyId ? { companyId } : {}) } });
     }
 
-    createRequest(data: any) {
+    createRequest(data: any, companyId: string) {
         // Honour a client-supplied reference so the numbering configured in
         // Admin is preserved, and so a multi-item request can write its rows
         // under related references. Fall back to a generated value that cannot
@@ -734,10 +776,10 @@ export class MaterialsService {
                 throw new BadRequestException('Material photo must be 2 MB or smaller');
             }
         }
-        return this.prisma.materialRequest.create({ data: { ...data, reference } });
+        return this.prisma.materialRequest.create({ data: { ...data, reference, companyId } });
     }
 
-    async createRequestBatch(data: any) {
+    async createRequestBatch(data: any, companyId: string) {
         const items = Array.isArray(data?.items) ? data.items : [];
         if (items.length === 0) throw new BadRequestException('Add at least one material');
         if (!String(data?.storeId ?? '').trim() || !String(data?.storeName ?? '').trim()) {
@@ -775,6 +817,7 @@ export class MaterialsService {
                 data: {
                     ...shared,
                     ...item,
+                    companyId,
                     reference: normalized.length === 1 ? baseReference : `${baseReference}/${index + 1}`,
                 },
             })),
@@ -1060,6 +1103,7 @@ export class MaterialsService {
         projectName?: string | null;
         projectId?: string | null;
         requestedBy?: string | null;
+        companyId?: string | null;
     }) {
         const base = baseMaterialRequestRef(row.reference);
         // Only the lead row of a group raises the PR, so siblings approved in the
@@ -1082,6 +1126,7 @@ export class MaterialsService {
         })).filter((item) => item.qty > 0);
         if (items.length === 0) return;
 
+        if (!row.companyId) throw new BadRequestException('Material request is not assigned to a company');
         const pr = await this.procurementRequests.createPR({
             title: `${row.projectName ?? 'Procurement'} — ${base}`,
             projectId: row.projectId ?? null,
@@ -1093,7 +1138,7 @@ export class MaterialsService {
             mrRef: base,
             items,
             notes: `Automatically raised from approved Material Request ${base}.`,
-        });
+        }, row.companyId);
 
         // Backlink and move every row of the group into procurement. createPR
         // only backlinks the exact base reference, which misses the `<ref>/<n>`
@@ -1146,6 +1191,7 @@ export class MaterialsService {
                 }});
             }
             await tx.stockMovement.create({ data: {
+                companyId: existing.companyId,
                 type: 'return', materialName: existing.materialName, unit: existing.unit, qty: existing.qty,
                 storeName: existing.toStoreName, storeId: toStore.id, reference: existing.reference,
                 createdBy: data?.receivedBy || existing.approvedBy || existing.requestedBy,
@@ -1164,14 +1210,15 @@ export class MaterialsService {
         return result.updated;
     }
 
-    findAmendments(status?: string) {
+    findAmendments(status: string | undefined, companyId: string) {
         return this.prisma.materialAmendment.findMany({
-            where: status ? { status } : {}, orderBy: { createdAt: 'desc' },
+            where: { companyId, ...(status ? { status } : {}) }, orderBy: { createdAt: 'desc' },
         });
     }
 
-    async decideAmendment(id: string, decision: 'approved' | 'rejected', actor?: { userId?: string; name?: string; email?: string }) {
-        const amendment = await this.prisma.materialAmendment.findUniqueOrThrow({ where: { id } });
+    async decideAmendment(id: string, decision: 'approved' | 'rejected', actor: { userId?: string; name?: string; email?: string } | undefined, companyId: string) {
+        const amendment = await this.prisma.materialAmendment.findFirst({ where: { id, companyId } });
+        if (!amendment) throw new NotFoundException('Material amendment not found');
         if (amendment.status !== 'pending') throw new BadRequestException('This amendment has already been decided');
         const reviewer = actor?.name || actor?.email || 'Unknown reviewer';
         let stockAlert: { item: any; before: number; storeName: string; movementId: string } | null = null;
@@ -1206,6 +1253,7 @@ export class MaterialsService {
                         totalDelta += delta;
                         if (delta !== 0) {
                             await tx.stockMovement.create({ data: {
+                                companyId: amendment.companyId,
                                 type: delta > 0 ? 'adjustment_in' : 'adjustment_out', materialName: updatedItem.materialName,
                                 unit: updatedItem.unit, qty: Math.abs(delta), storeId: change.storeId, storeName: change.storeName,
                                 qtyBefore: before, qtyAfter: nextQty, direction: delta > 0 ? 'increase' : 'decrease', status: 'posted',
@@ -1256,6 +1304,7 @@ export class MaterialsService {
                             availableQty: Math.max(0, material.availableQty + delta),
                         }});
                         await tx.stockMovement.create({ data: {
+                            companyId: amendment.companyId,
                             type: delta > 0 ? 'adjustment_in' : 'adjustment_out',
                             materialName: item.materialName, unit: item.unit, qty: Math.abs(delta),
                             storeId: item.storeId, storeName: amendment.storeName ?? 'Store',

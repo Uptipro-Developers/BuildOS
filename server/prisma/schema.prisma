@@ -166,6 +166,101 @@ enum ClaimStatus {
 
 // ─────────────── PROJECTS ───────────────
 
+/// A customer organisation using BuildOS. A company can own projects and can
+/// also receive task-scoped project shares from another company. "Contractor"
+/// is therefore a project relationship, not a permanent company type.
+model Company {
+  id                 String    @id @default(cuid())
+  companyCode        String    @unique
+  name               String
+  email              String?
+  phone              String?
+  address            String?
+  city               String?
+  state              String?
+  zipCode            String?
+  country            String?
+  logoUrl            String?
+  status             String    @default("active")
+  subscriptionStatus String    @default("not_configured")
+  setupToken         String?   @unique
+  setupExpiresAt     DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  users                 User[]
+  ownedProjects         Project[]              @relation("ProjectOwnerCompany")
+  projectShares         ProjectCompanyShare[]  @relation("SharingCompany")
+  receivedShares        ProjectCompanyShare[]  @relation("ReceivingCompany")
+  appRoles              AppRole[]
+  directors             Director[]
+  signatories           Signatory[]
+  paymentTerms          PaymentTerm[]
+  transactions          Transaction[]
+  journalEntries        JournalEntry[]
+  chartAccounts         ChartAccount[]
+  bankAccounts          BankAccount[]
+  taxConfigs            TaxConfig[]
+  departments           Department[]
+  employees             Employee[]
+  leaveTypes            LeaveType[]
+  claimTypes            ClaimType[]
+  leaveRequests         LeaveRequest[]
+  claims                Claim[]
+  payrollPeriods        PayrollPeriod[]
+  payrollRuns           PayrollRun[]
+  payrollInputs         PayrollInput[]
+  payslips              Payslip[]
+  attendanceRecords     AttendanceRecord[]
+  appraisals            Appraisal[]
+  vendors               Vendor[]
+  budgets               Budget[]
+  expenses              Expense[]
+  incomes               Income[]
+  projectDocuments      ProjectDocument[]
+  constructionApprovals ConstructionApproval[]
+  timelines             Timeline[]
+  workforceAllocations  WorkforceAllocation[]
+  projectSectors        ProjectSector[]
+  constructionSettings  ConstructionSetting[]
+  resourceAllocations   ResourceAllocation[]
+  resourcePlans         ResourcePlan[]
+  tasks                 Task[]
+}
+
+model PlatformAdmin {
+  id               String             @id @default(cuid())
+  name             String
+  email            String             @unique
+  password         String
+  status           String             @default("active")
+  role             String             @default("platform_admin")
+  lastLogin        DateTime?
+  refreshTokenHash String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  auditLogs        PlatformAuditLog[]
+}
+
+model PlatformAuditLog {
+  id         String        @id @default(cuid())
+  admin      PlatformAdmin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  adminId    String
+  action     String
+  entityType String
+  entityId   String?
+  details    Json?
+  createdAt  DateTime      @default(now())
+
+  @@index([adminId, createdAt])
+}
+
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
 model Project {
   id                String        @id @default(cuid())
   name              String
@@ -188,6 +283,8 @@ model Project {
   stakeholders      String[]      @default([])
   ownerType         String        @default("organization") // organization | contractor
   ownerContractorId String?
+  ownerCompany      Company?      @relation("ProjectOwnerCompany", fields: [ownerCompanyId], references: [id], onDelete: SetNull)
+  ownerCompanyId    String?
 
   // ─── Construction-module fields ───
   // Full-fidelity storage for the richer construction `Project` shape. All
@@ -218,6 +315,31 @@ model Project {
   incomes          Income[]
   budgets          Budget[]
   contractorShares ProjectContractorShare[]
+  companyShares    ProjectCompanyShare[]
+
+  @@index([ownerCompanyId])
+}
+
+/// Company-to-company access to a project. `taskIds` is the receiving
+/// company's visibility boundary. The owning company remains in full control.
+model ProjectCompanyShare {
+  id                 String    @id @default(cuid())
+  project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId          String
+  sharingCompany     Company   @relation("SharingCompany", fields: [sharingCompanyId], references: [id], onDelete: Cascade)
+  sharingCompanyId   String
+  receivingCompany   Company   @relation("ReceivingCompany", fields: [receivingCompanyId], references: [id], onDelete: Cascade)
+  receivingCompanyId String
+  taskIds            String[]  @default([])
+  status             String    @default("active")
+  sharedAt           DateTime  @default(now())
+  acceptedAt         DateTime?
+  revokedAt          DateTime?
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([projectId, receivingCompanyId])
+  @@index([receivingCompanyId, status])
+  @@index([sharingCompanyId, status])
 }
 
 /// Project visibility granted automatically when a contractor is scheduled on
@@ -241,7 +363,9 @@ model ProjectContractorShare {
 
 model Department {
   id              String    @id @default(cuid())
-  name            String    @unique
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name            String
   description     String
   location        String
   budget          Float     @default(0)
@@ -253,16 +377,21 @@ model Department {
   head      Employee?  @relation("DeptHead", fields: [headId], references: [id])
   headId    String?    @unique
   employees Employee[] @relation("DeptMembers")
+
+  @@unique([companyId, name])
+  @@index([companyId])
 }
 
 // ─────────────── EMPLOYEES ───────────────
 
 model Employee {
   id                String         @id @default(cuid())
+  companyId         String
+  company           Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   firstName         String
   lastName          String
   middleName        String?
-  email             String         @unique
+  email             String
   phone             String
   dateOfBirth       DateTime?
   gender            String?
@@ -331,13 +460,18 @@ model Employee {
   headOf        Department?    @relation("DeptHead")
   leaveRequests LeaveRequest[]
   claims        Claim[]
+
+  @@unique([companyId, email])
+  @@index([companyId, status])
 }
 
 // ─────────────── LEAVE TYPES ───────────────
 
 model LeaveType {
   id                String   @id @default(cuid())
-  name              String   @unique
+  companyId         String
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name              String
   daysAllowed       Int
   carryOver         Boolean  @default(false)
   maxCarryOver      Int      @default(0)
@@ -350,12 +484,17 @@ model LeaveType {
   updatedAt         DateTime @updatedAt
 
   leaveRequests LeaveRequest[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
 }
 
 // ─────────────── LEAVE REQUESTS ───────────────
 
 model LeaveRequest {
   id                   String      @id @default(cuid())
+  companyId            String
+  company              Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   refId                String      @unique
   days                 Int
   startDate            DateTime
@@ -380,25 +519,34 @@ model LeaveRequest {
   employeeId  String
   leaveType   LeaveType @relation(fields: [leaveTypeId], references: [id])
   leaveTypeId String
+
+  @@index([companyId, status, createdAt])
 }
 
 // ─────────────── CLAIM TYPES ───────────────
 
 model ClaimType {
   id             String   @id @default(cuid())
-  name           String   @unique
+  companyId      String
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name           String
   description    String
   isProjectBased Boolean  @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   claims Claim[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
 }
 
 // ─────────────── CLAIMS ───────────────
 
 model Claim {
   id              String      @id @default(cuid())
+  companyId       String
+  company         Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   amount          Float
   description     String
   date            DateTime
@@ -414,12 +562,15 @@ model Claim {
   employeeId  String
   claimType   ClaimType @relation(fields: [claimTypeId], references: [id])
   claimTypeId String
+
+  @@index([companyId, status, createdAt])
 }
 
 // ─────────────── SUPPLIERS ───────────────
 
 model Supplier {
   id                 String    @id @default(cuid())
+  companyId          String?
   name               String
   contactPerson      String
   phone              String
@@ -449,6 +600,8 @@ model Supplier {
 
   materials      SupplierMaterial[]
   purchaseOrders PurchaseOrder[]
+
+  @@index([companyId])
 }
 
 model SupplierMaterial {
@@ -463,7 +616,8 @@ model SupplierMaterial {
 // ─────────────── PURCHASE ORDERS ───────────────
 
 model PurchaseOrder {
-  id String @id @default(cuid())
+  id        String  @id @default(cuid())
+  companyId String?
 
   /// The order's own human reference (PO-0007), from the PurchaseOrder sequence
   /// in Settings › Numbering. The award screen allocated one and then threw it
@@ -543,6 +697,8 @@ model PurchaseOrder {
   supplierId    String
   items         POItem[]
   goodsReceipts GoodsReceipt[]
+
+  @@index([companyId])
 }
 
 model ProjectBoqLevel {
@@ -605,8 +761,9 @@ model POItem {
 /// the record that closes the chain — receiving one updates StockMovement,
 /// StoreItem and Material, and moves the order to `goods_received`.
 model GoodsReceipt {
-  id        String @id @default(cuid())
-  reference String @unique
+  id        String  @id @default(cuid())
+  companyId String?
+  reference String  @unique
 
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   purchaseOrderId String
@@ -640,6 +797,7 @@ model GoodsReceipt {
   updatedAt DateTime @updatedAt
 
   @@index([purchaseOrderId])
+  @@index([companyId])
 }
 
 model GoodsReceiptDeliveryLog {
@@ -687,6 +845,8 @@ model GoodsReceiptItem {
 
 model Expense {
   id              String        @id @default(cuid())
+  companyId       String
+  company         Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   category        String
   amount          Float
   description     String
@@ -704,12 +864,16 @@ model Expense {
 
   project   Project? @relation(fields: [projectId], references: [id])
   projectId String?
+
+  @@index([companyId, date])
 }
 
 // ─────────────── INCOME ───────────────
 
 model Income {
   id          String       @id @default(cuid())
+  companyId   String
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   source      String
   amount      Float
   description String
@@ -721,12 +885,16 @@ model Income {
 
   project   Project? @relation(fields: [projectId], references: [id])
   projectId String?
+
+  @@index([companyId, date])
 }
 
 // ─────────────── BUDGETS ───────────────
 
 model Budget {
   id          String       @id @default(cuid())
+  companyId   String
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name        String
   scope       BudgetScope  @default(Project)
   totalBudget Float
@@ -739,12 +907,15 @@ model Budget {
 
   project   Project? @relation(fields: [projectId], references: [id])
   projectId String?
+
+  @@index([companyId, createdAt])
 }
 
 // ─────────────── PAYMENTS ───────────────
 
 model Payment {
   id          String        @id @default(cuid())
+  companyId   String?
   type        PaymentType
   reference   String
   recipient   String
@@ -758,19 +929,24 @@ model Payment {
   note        String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
+
+  @@index([companyId])
 }
 
 // ─────────────── USERS ───────────────
 
 model User {
-  id        String  @id @default(cuid())
-  userId    String? @unique
-  email     String  @unique
-  password  String
-  name      String
-  phone     String?
-  signature String?
-  status    String  @default("Active")
+  id          String   @id @default(cuid())
+  userId      String?  @unique
+  email       String   @unique
+  password    String
+  name        String
+  phone       String?
+  signature   String?
+  status      String   @default("Active")
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  companyId   String?
+  companyRole String   @default("member") // company_admin | member
 
   // Multi-role support
   assignedApps    String[] @default(["ess"])
@@ -816,6 +992,7 @@ model User {
 
   /// The Active Sessions metric counts by this on every dashboard load.
   @@index([lastSeenAt])
+  @@index([companyId])
 }
 
 /// An administrator-appointed operational owner for an application. Admin and
@@ -899,7 +1076,9 @@ model Permission {
 
 model AppRole {
   id          String  @id @default(cuid())
-  name        String  @unique
+  companyId   String
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name        String
   description String?
   isSuper     Boolean @default(false)
 
@@ -914,6 +1093,9 @@ model AppRole {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([companyId, name])
+  @@index([companyId])
 }
 
 /// A person authorised to sign a Purchase Order, configured in Procurement
@@ -922,17 +1104,21 @@ model AppRole {
 /// someone's own department or role doesn't silently rewrite a signatory list
 /// that was deliberately set up a certain way.
 model Signatory {
-  id         String @id @default(cuid())
+  id         String  @id @default(cuid())
+  companyId  String
+  company    Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   department String
   role       String
-  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// One record per person: re-adding an existing signatory is an edit (their
   /// department/role snapshot changes), not a second row that makes the same
   /// person appear twice in a PO's signature block.
-  userId     String @unique
+  userId     String  @unique
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 /// A payment term a Purchase Order's Create-PO wizard can pick from,
@@ -943,6 +1129,8 @@ model Signatory {
 /// is chosen independently in the modal, not derived from the tranches.
 model PaymentTerm {
   id            String  @id @default(cuid())
+  companyId     String
+  company       Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name          String
   description   String  @default("")
   /// "pre_delivery" | "post_delivery"
@@ -955,6 +1143,8 @@ model PaymentTerm {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 // ─────────────── COMPANY PROFILE / DIRECTORS ───────────────
@@ -975,6 +1165,8 @@ model CompanyProfile {
 
 model Director {
   id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   firstName   String
   middleName  String   @default("")
   lastName    String
@@ -982,6 +1174,8 @@ model Director {
   sequence    Int
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([companyId, sequence])
 }
 
 // ─────────────── MATERIALS / INVENTORY ───────────────
@@ -993,6 +1187,7 @@ model Director {
 /// is added/edited from the catalog.
 model Material {
   id                String            @id @default(cuid())
+  companyId         String?
   name              String
   category          String
   /// Denormalised from MaterialCategory.name when created via the catalog —
@@ -1043,10 +1238,12 @@ model Material {
 
   @@index([categoryId])
   @@index([storeId])
+  @@index([companyId])
 }
 
 model MaterialCategory {
   id          String   @id @default(cuid())
+  companyId   String?
   name        String
   description String?
   color       String   @default("teal")
@@ -1057,10 +1254,13 @@ model MaterialCategory {
   updatedAt   DateTime @updatedAt
 
   materials Material[]
+
+  @@index([companyId])
 }
 
 model Store {
   id          String         @id @default(cuid())
+  companyId   String?
   name        String
   type        String         @default("General")
   projectId   String?
@@ -1072,6 +1272,8 @@ model Store {
   storeItems  StoreItem[]
   materials   Material[]
   grnCopies   StoreGrnCopy[]
+
+  @@index([companyId])
 }
 
 model StoreGrnCopy {
@@ -1123,6 +1325,7 @@ model StoreItem {
 
 model StockMovement {
   id           String   @id @default(cuid())
+  companyId    String?
   type         String
   materialName String
   unit         String
@@ -1143,12 +1346,15 @@ model StockMovement {
   createdBy    String
   notes        String?
   createdAt    DateTime @default(now())
+
+  @@index([companyId])
 }
 
 /// A proposed change to an established catalogue/store record. The live row is
 /// unchanged until an authorised reviewer approves this record.
 model MaterialAmendment {
   id            String    @id @default(cuid())
+  companyId     String?
   entityType    String
   entityId      String
   materialName  String
@@ -1168,10 +1374,12 @@ model MaterialAmendment {
 
   @@index([status, createdAt])
   @@index([entityType, entityId])
+  @@index([companyId])
 }
 
 model StockTransfer {
   id            String    @id @default(cuid())
+  companyId     String?
   reference     String    @unique
   fromStoreId   String?
   fromStoreName String
@@ -1186,10 +1394,13 @@ model StockTransfer {
   notes         String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+
+  @@index([companyId])
 }
 
 model MaterialRequest {
   id            String    @id @default(cuid())
+  companyId     String?
   reference     String    @unique
   materialName  String
   unit          String
@@ -1232,10 +1443,13 @@ model MaterialRequest {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 model MaterialReturn {
   id            String    @id @default(cuid())
+  companyId     String?
   reference     String    @unique
   materialName  String
   unit          String
@@ -1251,12 +1465,15 @@ model MaterialReturn {
   approvedAt    DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+
+  @@index([companyId])
 }
 
 // ─────────────── PROCUREMENT ───────────────
 
 model PurchaseRequest {
   id            String  @id @default(cuid())
+  companyId     String?
   prRef         String  @unique
   title         String
   projectId     String?
@@ -1289,10 +1506,13 @@ model PurchaseRequest {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 model PurchaseInvoice {
   id             String    @id @default(cuid())
+  companyId      String?
   invoiceNo      String    @unique
   poRef          String?
   supplierName   String
@@ -1314,10 +1534,13 @@ model PurchaseInvoice {
   notes          String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+
+  @@index([companyId])
 }
 
 model SentRFQ {
   id           String    @id @default(cuid())
+  companyId    String?
   rfqRef       String    @unique
   supplierName String
   supplierId   String?
@@ -1343,10 +1566,12 @@ model SentRFQ {
   updatedAt DateTime @updatedAt
 
   @@index([prRef])
+  @@index([companyId])
 }
 
 model ReceivedQuote {
   id           String    @id @default(cuid())
+  companyId    String?
   rfqRef       String?
   supplierName String
   supplierId   String?
@@ -1375,12 +1600,15 @@ model ReceivedQuote {
   updatedAt DateTime @updatedAt
 
   @@index([prRef])
+  @@index([companyId])
 }
 
 // ─────────────── CONSTRUCTION EXTRAS ───────────────
 
 model ProjectDocument {
   id         String   @id @default(cuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name       String
   type       String
   size       String   @default("")
@@ -1391,10 +1619,14 @@ model ProjectDocument {
   tags       String[] @default([])
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@index([companyId, createdAt])
 }
 
 model ConstructionApproval {
   id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   type        String
   reference   String
   description String
@@ -1408,10 +1640,14 @@ model ConstructionApproval {
   notes       String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+
+  @@index([companyId, requestDate])
 }
 
 model Timeline {
   id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name        String
   projectId   String?
   projectName String?
@@ -1421,12 +1657,16 @@ model Timeline {
   phases      Json     @default("[]")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([companyId, createdAt])
 }
 
 // ─────────────── HR EXTRAS ───────────────
 
 model AttendanceRecord {
   id             String   @id @default(cuid())
+  companyId      String
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employeeId     String?
   employeeName   String
   department     String
@@ -1450,6 +1690,7 @@ model AttendanceRecord {
   updatedAt      DateTime @updatedAt
 
   @@index([projectId, date])
+  @@index([companyId, date])
   @@index([partnerId, date])
   @@index([contractorId, projectId, date])
   @@index([taskId, date])
@@ -1457,6 +1698,8 @@ model AttendanceRecord {
 
 model PayrollPeriod {
   id                  String       @id @default(cuid())
+  companyId           String
+  company             Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name                String
   startDate           DateTime
   endDate             DateTime
@@ -1466,10 +1709,14 @@ model PayrollPeriod {
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
   payrollRuns         PayrollRun[]
+
+  @@index([companyId, startDate])
 }
 
 model PayrollRun {
   id                  String         @id @default(cuid())
+  companyId           String
+  company             Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   /// Human reference shown as "Payroll Code" in the Finance Payroll Overview.
   /// Allocated from Settings → Numbering, so it follows the same convention as
   /// every other document reference rather than exposing the cuid.
@@ -1509,6 +1756,8 @@ model PayrollRun {
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
   entries   PayrollEntry[]
+
+  @@index([companyId, year, month])
 }
 
 model PayrollEntry {
@@ -1534,6 +1783,8 @@ model PayrollEntry {
 
 model PayrollInput {
   id            String   @id @default(cuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employeeId    String
   employeeName  String
   type          String
@@ -1548,10 +1799,13 @@ model PayrollInput {
 
   @@index([employeeId, effectiveDate, status])
   @@index([payrollRunId])
+  @@index([companyId, effectiveDate])
 }
 
 model Payslip {
   id            String   @id @default(cuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employeeId    String?
   employeeName  String
   department    String
@@ -1570,10 +1824,14 @@ model Payslip {
   status        String   @default("Issued")
   issuedAt      DateTime @default(now())
   createdAt     DateTime @default(now())
+
+  @@index([companyId, year, month])
 }
 
 model Appraisal {
   id           String   @id @default(cuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employeeId   String?
   employeeName String
   department   String
@@ -1588,6 +1846,8 @@ model Appraisal {
   status       String   @default("Draft")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([companyId, reviewDate])
 }
 
 model Issue {
@@ -1612,6 +1872,8 @@ model Issue {
 
 model Transaction {
   id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   date        DateTime
   description String
   amount      Float
@@ -1623,10 +1885,14 @@ model Transaction {
   status      String   @default("Confirmed")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([companyId, date])
 }
 
 model JournalEntry {
   id           String         @id @default(cuid())
+  companyId    String
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   reference    String         @unique
   date         DateTime
   description  String
@@ -1662,6 +1928,7 @@ model JournalEntry {
 
   @@index([sourceModule, sourceId])
   @@index([status, date])
+  @@index([companyId, date])
 }
 
 model JournalLine {
@@ -1678,7 +1945,9 @@ model JournalLine {
 
 model ChartAccount {
   id          String         @id @default(cuid())
-  code        String         @unique
+  companyId   String
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  code        String
   name        String
   type        String
   category    String
@@ -1690,10 +1959,15 @@ model ChartAccount {
   children    ChartAccount[] @relation("AccountTree")
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
+
+  @@unique([companyId, code])
+  @@index([companyId])
 }
 
 model BankAccount {
   id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   bankName    String
   accountNo   String
   accountName String
@@ -1702,10 +1976,14 @@ model BankAccount {
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 model TaxConfig {
   id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name        String
   type        String
   rate        Float
@@ -1716,10 +1994,14 @@ model TaxConfig {
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 model Task {
   id             String    @id @default(cuid())
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   title          String
   description    String?
   status         String    @default("todo") // todo, in_progress, done, blocked, cancelled
@@ -1746,6 +2028,8 @@ model Task {
   declineReason  String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+
+  @@index([companyId, createdAt])
 }
 
 model Contractor {
@@ -1766,6 +2050,8 @@ model Contractor {
 
 model Vendor {
   id                   String   @id @default(cuid())
+  companyId            String
+  company              Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   projectId            String?
   name                 String
   trade                String
@@ -1795,6 +2081,8 @@ model Vendor {
   representatives      Json?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
+
+  @@index([companyId, createdAt])
 }
 
 model JobRole {
@@ -1815,6 +2103,8 @@ model JobRole {
 
 model WorkforceAllocation {
   id           String   @id @default(cuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employeeId   String?
   employeeName String
   projectId    String?
@@ -1826,6 +2116,8 @@ model WorkforceAllocation {
   status       String   @default("active")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([companyId, createdAt])
 }
 
 model ActivityRecord {
@@ -1866,6 +2158,8 @@ model ReportRun {
 
 model ResourcePlan {
   id           String   @id @default(cuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name         String
   projectId    String?
   projectName  String?
@@ -1879,6 +2173,8 @@ model ResourcePlan {
   notes        String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([companyId, createdAt])
 }
 
 model ComplianceDocumentType {
@@ -1943,6 +2239,8 @@ model EmployeeBank {
 
 model ResourceAllocation {
   id                String    @id @default(cuid())
+  companyId         String
+  company           Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   workerId          String
   workerName        String
   projectId         String?
@@ -1957,6 +2255,8 @@ model ResourceAllocation {
   notes             String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
+
+  @@index([companyId, startDate])
 }
 
 model ProjectPhase {
@@ -1982,7 +2282,8 @@ model ProjectPhase {
 
 model ApprovalWorkflow {
   id          String             @id @default(cuid())
-  name        String             @unique
+  companyId   String?
+  name        String
   description String?
   processType String // "expense", "purchase_order", "leave", "payroll", etc
   isActive    Boolean            @default(true)
@@ -1991,6 +2292,9 @@ model ApprovalWorkflow {
   nodes       ApprovalNode[]
   rules       ApprovalRule[]
   instances   WorkflowInstance[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
 }
 
 model ApprovalNode {
@@ -2117,6 +2421,7 @@ model WebhookDelivery {
 
 model WorkflowInstance {
   id               String            @id @default(cuid())
+  companyId        String?
   workflowId       String
   approvalWorkflow ApprovalWorkflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   entityType       String // "expense", "leave", "purchase_order", etc.
@@ -2128,10 +2433,13 @@ model WorkflowInstance {
   approvalRequests ApprovalRequest[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
+
+  @@index([companyId])
 }
 
 model ApprovalRequest {
   id                 String           @id @default(cuid())
+  companyId          String?
   workflowInstanceId String
   workflowInstance   WorkflowInstance @relation(fields: [workflowInstanceId], references: [id], onDelete: Cascade)
   nodeSequence       Int // Sequential node number
@@ -2143,6 +2451,8 @@ model ApprovalRequest {
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
   approvedAt         DateTime?
+
+  @@index([companyId])
 }
 
 // ─────────────── NOTIFICATION PREFERENCE MODELS ───────────────
@@ -2179,11 +2489,16 @@ model NotificationTemplate {
 
 model ProjectSector {
   id        String   @id @default(cuid())
-  name      String   @unique
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   categories ProjectCategory[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
 }
 
 model ProjectCategory {
@@ -2558,7 +2873,9 @@ model ConstructionCalendar {
 
 model ConstructionSetting {
   id             String   @id @default(cuid())
-  scope          String   @unique @default("global")
+  companyId      String
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  scope          String   @default("global")
   scheduleLevels Json     @default("[]")
   weatherConfig  Json     @default("[]")
   projectTypes   Json     @default("[]")
@@ -2566,6 +2883,9 @@ model ConstructionSetting {
   reportSettings Json     @default("[]")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  @@unique([companyId, scope])
+  @@index([companyId])
 }
 
 model ConstructionTask {
@@ -2788,9 +3108,10 @@ model AccrualTypeConfig {
 /// records at the same moment could produce the same reference. `nextNumber` is
 /// incremented with an atomic UPDATE here, which is what makes a reference unique.
 model NumberingConfig {
-  id     String @id @default(cuid())
+  id        String @id @default(cuid())
+  companyId String
   /// Logical module key, e.g. "PurchaseOrder". Matches the client's module names.
-  module String @unique
+  module String
   /// Application whose Settings page configures this module.
   app    String
 
@@ -2821,5 +3142,6 @@ model NumberingConfig {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([app])
+  @@unique([companyId, module])
+  @@index([companyId, app])
 }

@@ -55,16 +55,15 @@ export class ConstructionReminderService implements OnModuleInit, OnModuleDestro
         try {
             // Too early to nag: contributors still have the day to file.
             if (new Date().getHours() < REMIND_FROM_HOUR) return;
-            if (!(await this.reminderEnabled())) return;
-
             // Matches how the form stamps `reportDate`: the UTC calendar day.
             const today = new Date().toISOString().slice(0, 10);
             const projects = await this.prisma.project.findMany({
                 where: { status: 'Active' },
-                select: { id: true, name: true },
+                select: { id: true, name: true, ownerCompanyId: true },
             });
 
             for (const project of projects) {
+                if (!(await this.reminderEnabled(project.ownerCompanyId))) continue;
                 await this.remindProject(project, today).catch((error) => {
                     this.logger.warn(
                         `Daily-report reminder for "${project.name}" failed: ${(error as Error).message}`,
@@ -79,9 +78,9 @@ export class ConstructionReminderService implements OnModuleInit, OnModuleDestro
     }
 
     /** The global Construction › Settings toggle; defaults on when unset. */
-    private async reminderEnabled(): Promise<boolean> {
+    private async reminderEnabled(companyId: string): Promise<boolean> {
         const setting = await this.prisma.constructionSetting.findFirst({
-            where: { scope: 'global' },
+            where: { companyId, scope: 'global' },
             select: { reportSettings: true },
         });
         const list = Array.isArray(setting?.reportSettings)
@@ -92,7 +91,7 @@ export class ConstructionReminderService implements OnModuleInit, OnModuleDestro
     }
 
     private async remindProject(
-        project: { id: string; name: string },
+        project: { id: string; name: string; ownerCompanyId: string },
         today: string,
     ): Promise<void> {
         // Already filed today → nothing to remind.
@@ -110,7 +109,7 @@ export class ConstructionReminderService implements OnModuleInit, OnModuleDestro
         if (contributorIds.length === 0) return;
 
         const employees = await this.prisma.employee.findMany({
-            where: { id: { in: contributorIds }, status: 'active' },
+            where: { companyId: project.ownerCompanyId, id: { in: contributorIds }, status: 'active' },
             select: { userId: true, email: true },
         });
         if (employees.length === 0) return;

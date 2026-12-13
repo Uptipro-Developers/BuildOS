@@ -1,30 +1,41 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class HumanResourcesService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) { }
 
-    findAll(projectId?: string) {
+    async findAll(projectId?: string) {
+        if (projectId) await this.tenancy.assertProjectAccess(projectId, false, false);
+        const projectIds = projectId ? [projectId] : await this.tenancy.accessibleProjectIds(false);
         return this.prisma.humanResource.findMany({
-            where: projectId ? { projectId } : undefined,
+            where: { projectId: { in: projectIds } },
             orderBy: { createdAt: 'asc' },
         });
     }
 
-    findOne(id: string) {
-        return this.prisma.humanResource.findUniqueOrThrow({ where: { id } });
+    async findOne(id: string) {
+        const record = await this.prisma.humanResource.findUniqueOrThrow({ where: { id } });
+        await this.tenancy.assertProjectAccess(record.projectId, false, false);
+        return record;
     }
 
-    create(data: any) {
+    async create(data: any) {
+        await this.tenancy.assertProjectAccess(String(data?.projectId ?? ''), true);
         return this.prisma.humanResource.create({ data });
     }
 
-    update(id: string, data: any) {
-        return this.prisma.humanResource.update({ where: { id }, data });
+    async update(id: string, data: any) {
+        const current = await this.findOne(id);
+        await this.tenancy.assertProjectAccess(current.projectId, true);
+        const { projectId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.humanResource.update({ where: { id }, data: safeData });
     }
 
-    remove(id: string) {
+    async remove(id: string) {
+        const current = await this.findOne(id);
+        await this.tenancy.assertProjectAccess(current.projectId, true);
         return this.prisma.humanResource.delete({ where: { id } });
     }
 }

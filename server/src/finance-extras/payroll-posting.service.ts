@@ -2,6 +2,7 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NumberingService } from '../numbering/numbering.service';
 import { PostingEngineService } from './posting-engine.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 /** The process whose Process Account Mapping governs how payroll posts. */
 export const PAYROLL_PROCESS = 'Payroll Disbursement';
@@ -74,7 +75,10 @@ export class PayrollPostingService {
         private prisma: PrismaService,
         private numbering: NumberingService,
         private posting: PostingEngineService,
+        private tenancy: TenancyService,
     ) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     /**
      * The Payroll Overview list.
@@ -84,7 +88,7 @@ export class PayrollPostingService {
      */
     async overview() {
         const runs = await this.prisma.payrollRun.findMany({
-            where: { status: { in: FINANCE_VISIBLE } },
+            where: { companyId: this.companyId(), status: { in: FINANCE_VISIBLE } },
             include: { entries: true },
             orderBy: [{ year: 'desc' }, { month: 'desc' }, { createdAt: 'desc' }],
         });
@@ -92,7 +96,7 @@ export class PayrollPostingService {
         const journalIds = runs.map((r) => r.journalEntryId).filter(Boolean) as string[];
         const journals = journalIds.length
             ? await this.prisma.journalEntry.findMany({
-                where: { id: { in: journalIds } },
+                where: { companyId: this.companyId(), id: { in: journalIds } },
                 select: { id: true, reference: true, status: true },
             })
             : [];
@@ -188,8 +192,8 @@ export class PayrollPostingService {
     }
 
     private async loadRun(id: string) {
-        return this.prisma.payrollRun.findUniqueOrThrow({
-            where: { id },
+        return this.prisma.payrollRun.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { entries: true },
         });
     }

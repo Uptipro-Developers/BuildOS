@@ -6,7 +6,7 @@ import { NumberingService } from './numbering.service';
  * validation that guards it are covered directly.
  */
 function svc(): any {
-    return new NumberingService(null as any);
+    return new NumberingService(null as any, { currentCompanyId: () => 'company_default' } as any);
 }
 
 describe('reference template formatting', () => {

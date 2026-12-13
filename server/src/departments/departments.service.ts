@@ -1,12 +1,16 @@
-import { Injectable, BadRequestException, ConflictException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class DepartmentsService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     findAll() {
         return this.prisma.department.findMany({
+            where: { companyId: this.companyId() },
             include: {
                 head: true,
                 employees: true,
@@ -15,11 +19,13 @@ export class DepartmentsService {
         });
     }
 
-    findOne(id: string) {
-        return this.prisma.department.findUniqueOrThrow({
-            where: { id },
+    async findOne(id: string) {
+        const department = await this.prisma.department.findFirst({
+            where: { id, companyId: this.companyId() },
             include: { head: true, employees: true },
         });
+        if (!department) throw new NotFoundException('Department not found');
+        return department;
     }
 
     async create(data: any) {
@@ -30,6 +36,7 @@ export class DepartmentsService {
 
         const existing = await this.prisma.department.findFirst({
             where: {
+                companyId: this.companyId(),
                 name: {
                     equals: name,
                     mode: 'insensitive',
@@ -41,6 +48,7 @@ export class DepartmentsService {
         }
 
         const payload = {
+            companyId: this.companyId(),
             name,
             description: String(data?.description ?? '').trim() || `${name} department`,
             location: String(data?.location ?? '').trim() || 'Head Office',
@@ -52,6 +60,8 @@ export class DepartmentsService {
     }
 
     async update(id: string, data: any) {
+        const current = await this.prisma.department.findFirst({ where: { id, companyId: this.companyId() }, select: { id: true } });
+        if (!current) throw new NotFoundException('Department not found');
         const payload: Record<string, any> = {};
 
         if (typeof data?.name === 'string') {
@@ -63,6 +73,7 @@ export class DepartmentsService {
             const duplicate = await this.prisma.department.findFirst({
                 where: {
                     id: { not: id },
+                    companyId: this.companyId(),
                     name: {
                         equals: nextName,
                         mode: 'insensitive',
@@ -88,10 +99,10 @@ export class DepartmentsService {
             payload.headId = data.headId || null;
         }
 
-        return this.prisma.department.update({ where: { id }, data: payload });
+        return this.prisma.department.update({ where: { id }, data: payload, include: { head: true, employees: true } });
     }
 
     remove(id: string) {
-        return this.prisma.department.delete({ where: { id } });
+        return this.prisma.department.deleteMany({ where: { id, companyId: this.companyId() } });
     }
 }

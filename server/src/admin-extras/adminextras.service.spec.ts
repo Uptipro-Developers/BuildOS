@@ -58,6 +58,7 @@ function makeService() {
         {} as any, // emailTemplates
         {} as any, // webhooks
         {} as any, // goodsReceipts
+        { settingsKey: (key: string) => key } as any, // tenancy
     );
     return { service, prisma };
 }

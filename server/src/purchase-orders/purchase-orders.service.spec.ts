@@ -40,6 +40,9 @@ function makeService(po: any = {}) {
             }),
             create: jest.fn(({ data }: any) => Promise.resolve({ ...data, id: 'po-new', supplier: order.supplier, items: [] })),
         },
+        supplier: {
+            findFirst: jest.fn(() => Promise.resolve({ id: 'sup-1' })),
+        },
         purchaseInvoice: {
             create: jest.fn(({ data }: any) => {
                 invoices.push(data);
@@ -51,7 +54,7 @@ function makeService(po: any = {}) {
             findUnique: jest.fn(() => Promise.resolve(null)),
             update: jest.fn(),
         },
-        companyProfile: {
+        company: {
             findUnique: jest.fn(() => Promise.resolve({ id: 'singleton', name: 'BuildOS' })),
         },
         receivedQuote: {
@@ -73,13 +76,14 @@ function makeService(po: any = {}) {
     };
     const goodsReceipts: any = { openForOrder: jest.fn(() => Promise.resolve({ id: 'grn-1' })) };
 
-    const service = new PurchaseOrdersService(
+    const service: any = new PurchaseOrdersService(
         prisma,
         webhooks,
         mailQueue,
         notifications,
         numbering,
         goodsReceipts,
+        { currentCompanyId: () => 'company_default' } as any,
     );
     return { service, prisma, updates, invoices, numbering, goodsReceipts, mailQueue };
 }

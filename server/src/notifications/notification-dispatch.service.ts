@@ -4,6 +4,7 @@ import { MailQueueService } from '../queue/mail-queue.service';
 import { EmailTemplateService } from '../email/email-template.service';
 import { NOTIFICATION_EVENT_KEYS, NOTIFICATION_EVENTS } from './notification-events';
 import { HrSetupService } from '../hr-extras/hr-setup.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 const ADMIN_SETTINGS_KEY = 'admin-settings';
 
@@ -75,6 +76,7 @@ export class NotificationDispatchService {
         private mailQueue: MailQueueService,
         private emailTemplates: EmailTemplateService,
         private hrSetup: HrSetupService,
+        private tenancy: TenancyService,
     ) {}
 
     async dispatch(
@@ -132,7 +134,7 @@ export class NotificationDispatchService {
 
     private async rulesFor(event: string): Promise<StoredNotificationRule[]> {
         const row = await this.prisma.systemSetting
-            .findUnique({ where: { key: ADMIN_SETTINGS_KEY } })
+            .findUnique({ where: { key: this.tenancy.settingsKey(ADMIN_SETTINGS_KEY) } })
             .catch(() => null);
         const value = (row?.value ?? {}) as Record<string, unknown>;
         const rules = Array.isArray(value.notificationRules)

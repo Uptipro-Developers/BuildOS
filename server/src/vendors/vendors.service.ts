@@ -1,19 +1,22 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class VendorsService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     findAll(projectId?: string) {
         return this.prisma.vendor.findMany({
-            where: projectId ? { projectId } : undefined,
+            where: { companyId: this.companyId(), ...(projectId ? { projectId } : {}) },
             orderBy: { createdAt: 'asc' },
         });
     }
 
     findOne(id: string) {
-        return this.prisma.vendor.findUniqueOrThrow({ where: { id } });
+        return this.prisma.vendor.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
 
     private contactData(data: any) {
@@ -31,14 +34,18 @@ export class VendorsService {
     }
 
     create(data: any) {
-        return this.prisma.vendor.create({ data: this.contactData(data) });
+        const { companyId: _ignored, ...safeData } = this.contactData(data);
+        return this.prisma.vendor.create({ data: { ...safeData, companyId: this.companyId() } });
     }
 
-    update(id: string, data: any) {
-        return this.prisma.vendor.update({ where: { id }, data: this.contactData(data) });
+    async update(id: string, data: any) {
+        await this.findOne(id);
+        const { companyId: _ignored, ...safeData } = this.contactData(data);
+        return this.prisma.vendor.update({ where: { id }, data: safeData });
     }
 
-    remove(id: string) {
+    async remove(id: string) {
+        await this.findOne(id);
         return this.prisma.vendor.delete({ where: { id } });
     }
 }

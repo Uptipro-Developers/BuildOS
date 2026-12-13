@@ -41,8 +41,8 @@ export class WorkflowController {
 
   @Get('instances/:id')
   @Roles('admin', 'project-manager', 'hr-manager')
-  async getWorkflowInstance(@Param('id') id: string) {
-    const instance = await this.workflowEngine.getWorkflowInstance(id);
+  async getWorkflowInstance(@Param('id') id: string, @Request() req: any) {
+    const instance = await this.workflowEngine.getWorkflowInstance(id, req.user.sub ?? req.user.id);
     return { success: true, data: instance };
   }
 
@@ -101,23 +101,25 @@ export class WorkflowController {
   async escalateApproval(
     @Param('id') id: string,
     @Body('escalatedTo') escalatedTo: string,
+    @Request() req: any,
   ) {
-    const result = await this.workflowEngine.handleEscalation(id, escalatedTo);
+    const result = await this.workflowEngine.handleEscalation(id, escalatedTo, req.user.sub ?? req.user.id);
     return { success: true, data: result, message: 'Approval escalated' };
   }
 
   // ── Statistics & Monitoring ──
   @Get('stats/:workflowId')
   @Roles('admin', 'manager')
-  async getWorkflowStats(@Param('workflowId') workflowId: string) {
-    const stats = await this.workflowEngine.getWorkflowStats(workflowId);
+  async getWorkflowStats(@Param('workflowId') workflowId: string, @Request() req: any) {
+    const stats = await this.workflowEngine.getWorkflowStats(workflowId, req.user.sub ?? req.user.id);
     return { success: true, data: stats };
   }
 
   @Get('overdue-approvals')
   @Roles('admin', 'manager')
-  async getOverdueApprovals(@Query('hoursOverdue') hoursOverdue?: string) {
+  async getOverdueApprovals(@Request() req: any, @Query('hoursOverdue') hoursOverdue?: string) {
     const approvals = await this.workflowEngine.getOverdueApprovals(
+      req.user.sub ?? req.user.id,
       hoursOverdue ? parseInt(hoursOverdue) : 24,
     );
     return { success: true, data: approvals, count: approvals.length };

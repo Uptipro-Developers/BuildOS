@@ -86,9 +86,25 @@ function mapConstructionProject(p: any) {
         setupProgress: p.setupProgress ?? 0,
         setupLocked: p.setupLocked ?? false,
         accessType: p.accessType ?? undefined,
+        isSharedByUs: Boolean(p.isSharedByUs),
+        ownerCompany: p.ownerCompany ?? undefined,
+        sharedWithCompanies: p.sharedWithCompanies ?? [],
+        sharedTaskIds: p.sharedTaskIds ?? [],
         ownerType: p.ownerType ?? 'organization',
         ownerContractorId: p.ownerContractorId ?? undefined,
     };
+}
+
+export function listProjectCompanyShares(projectId: string) {
+    return apiFetch<any[]>(`/projects/${projectId}/company-shares`);
+}
+
+export function shareProjectWithCompany(projectId: string, data: { receivingCompanyId: string; taskIds: string[] }) {
+    return apiFetch(`/projects/${projectId}/company-shares`, { method: 'POST', body: JSON.stringify(data) });
+}
+
+export function updateProjectCompanyShare(projectId: string, shareId: string, data: { status?: 'active' | 'revoked'; taskIds?: string[] }) {
+    return apiFetch(`/projects/${projectId}/company-shares/${shareId}`, { method: 'PATCH', body: JSON.stringify(data) });
 }
 
 /**

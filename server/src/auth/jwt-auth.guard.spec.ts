@@ -62,11 +62,16 @@ function makeServiceKeys(validKey?: string) {
  */
 function makePrisma(
     roles: { name: string; isSuper?: boolean; appScope?: string[] }[] = [],
-    opts: { isEmployee?: boolean } = {},
+    opts: { isEmployee?: boolean; companyId?: string } = {},
 ) {
     return {
         // Presence tracking touches this on every authenticated request.
-        user: { update: jest.fn().mockResolvedValue({}) },
+        user: {
+            update: jest.fn().mockResolvedValue({}),
+            findUnique: jest.fn().mockResolvedValue({
+                companyId: opts.companyId ?? 'company_default',
+            }),
+        },
         appRole: {
             findMany: jest.fn().mockResolvedValue(
                 roles.map((r) => ({
@@ -130,7 +135,33 @@ describe('JwtAuthGuard', () => {
         process.env.JWT_SECRET = SECRET;
         // The role table is cached across requests by design; each test supplies its
         // own role fixture, so the cache must not carry over between them.
-        (JwtAuthGuard as unknown as { roleCache: unknown }).roleCache = null;
+        (JwtAuthGuard as unknown as { roleCache: Map<string, unknown> }).roleCache.clear();
+    });
+
+    it('keeps configured role lookups isolated by company', async () => {
+        const prisma: any = makePrisma();
+        prisma.appRole.findMany.mockImplementation(({ where }: any) => Promise.resolve([
+            {
+                name: 'Operations Manager',
+                isSuper: where.companyId === 'company_a',
+                appScope: where.companyId === 'company_a' ? ['procurement'] : ['hr'],
+            },
+        ]));
+        const guard = makeGuard({}, { prisma });
+
+        const companyARoles = await (guard as any).loadRoles('company_a');
+        const companyBRoles = await (guard as any).loadRoles('company_b');
+
+        expect(companyARoles[0]).toMatchObject({ isSuper: true, appScope: ['procurement'] });
+        expect(companyBRoles[0]).toMatchObject({ isSuper: false, appScope: ['hr'] });
+        expect(prisma.appRole.findMany).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({ where: { companyId: 'company_a' } }),
+        );
+        expect(prisma.appRole.findMany).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({ where: { companyId: 'company_b' } }),
+        );
     });
 
     it('allows public routes with no token', async () => {

@@ -501,10 +501,10 @@ export class AuthService {
     async getMe(userId: string) {
         const user = await this.prisma.user.findUniqueOrThrow({
             where: { id: userId },
-            select: { id: true, name: true, email: true, role: true, department: true, phone: true, signature: true },
+            select: { id: true, companyId: true, name: true, email: true, role: true, department: true, phone: true, signature: true },
         });
         const employee = await this.prisma.employee.findUnique({
-            where: { email: user.email },
+            where: { companyId_email: { companyId: user.companyId || 'company_default', email: user.email } },
             include: { department: true },
         });
         return { user, employee };
@@ -523,7 +523,9 @@ export class AuthService {
 
         // Keep the employee record's phone in sync when provided.
         if (data.phone !== undefined) {
-            const employee = await this.prisma.employee.findUnique({ where: { email: user.email } });
+            const employee = await this.prisma.employee.findUnique({
+                where: { companyId_email: { companyId: user.companyId || 'company_default', email: user.email } },
+            });
             if (employee && data.phone) {
                 await this.prisma.employee.update({ where: { id: employee.id }, data: { phone: data.phone } });
             }

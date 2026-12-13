@@ -45,6 +45,12 @@ function makeService() {
             findUniqueOrThrow: jest.fn(() =>
                 Promise.resolve({ id: 'pr-1', prRef: 'PR-0019', mrRef: 'MR-0007', status: 'raised' }),
             ),
+            findFirst: jest.fn(() =>
+                Promise.resolve({ id: 'pr-1', prRef: 'PR-0019', mrRef: 'MR-0007', daysToDeliver: 10, status: 'raised' }),
+            ),
+            findFirstOrThrow: jest.fn(() =>
+                Promise.resolve({ id: 'pr-1', prRef: 'PR-0019', mrRef: 'MR-0007', status: 'raised' }),
+            ),
             update: jest.fn(({ data }: any) =>
                 Promise.resolve({ id: 'pr-1', prRef: 'PR-0019', mrRef: 'MR-0007', status: 'raised', ...data }),
             ),
@@ -93,6 +99,9 @@ function makeService() {
             findUnique: jest.fn(() =>
                 Promise.resolve({ id: 'inv-1', invoiceNo: 'PI-004', poRef: 'PO-0031', status: 'approved', notes: null }),
             ),
+            findFirst: jest.fn(() =>
+                Promise.resolve({ id: 'inv-1', invoiceNo: 'PI-004', poRef: 'PO-0031', status: 'approved', notes: null }),
+            ),
         },
         materialRequest: {
             findMany: jest.fn(() => Promise.resolve([])),
@@ -128,7 +137,7 @@ function makeService() {
     // so the double only has to exist.
     const notifications: any = { dispatch: jest.fn(() => Promise.resolve()) };
 
-    const service = new ProcurementRequestsService(
+    const service: any = new ProcurementRequestsService(
         prisma,
         webhooks,
         mailQueue,
@@ -153,6 +162,7 @@ function makeService() {
 /** The quote every award test starts from. */
 const quoteRow = {
     id: 'quote-1',
+    companyId: 'company_default',
     prRef: 'PR-0019',
     supplierId: 'sup-1',
     supplierName: 'Dangote Cement',
@@ -240,7 +250,7 @@ describe('updating a purchase request material-request status', () => {
 
     it('updates only unfinished procurement-routed siblings', async () => {
         const { service, prisma, materialRequestUpdates } = makeService();
-        prisma.purchaseRequest.findUniqueOrThrow.mockResolvedValue({
+        prisma.purchaseRequest.findFirst.mockResolvedValue({
             id: 'pr-1', prRef: 'PR-0019', mrRef: 'MR-0007', status: 'not_raised',
         });
         prisma.purchaseRequest.update.mockResolvedValue({
@@ -371,7 +381,7 @@ describe('approving a supplier quote', () => {
             data: { status: 'awarded' },
         });
         expect(purchaseRequestUpdates).toContainEqual({
-            where: { prRef: 'PR-0019' },
+            where: { prRef: 'PR-0019', companyId: 'company_default' },
             data: { status: 'quotes_received' },
         });
     });
@@ -577,7 +587,7 @@ describe('recording a decision on a purchase invoice', () => {
         // It is the record that the money left. Removing or voiding it leaves
         // the order pointing at nothing and the payment with no document.
         const { service, prisma } = makeService();
-        prisma.purchaseInvoice.findUnique = jest.fn(() =>
+        prisma.purchaseInvoice.findFirst = jest.fn(() =>
             Promise.resolve({ id: 'inv-1', invoiceNo: 'PI-004', poRef: 'PO-0031', status: 'paid' }),
         );
 
@@ -613,7 +623,7 @@ describe('sending a purchase invoice for approval', () => {
 
     it('moves a pending-review invoice to pending approval, saving the posting draft', async () => {
         const { service, prisma } = makeService();
-        prisma.purchaseInvoice.findUnique = jest.fn(() =>
+        prisma.purchaseInvoice.findFirst = jest.fn(() =>
             Promise.resolve({ id: 'inv-1', invoiceNo: 'PI-004', status: 'pending_review' }),
         );
 
@@ -627,7 +637,7 @@ describe('sending a purchase invoice for approval', () => {
 
     it('refuses to send an invoice that is not pending review', async () => {
         const { service, prisma } = makeService();
-        prisma.purchaseInvoice.findUnique = jest.fn(() =>
+        prisma.purchaseInvoice.findFirst = jest.fn(() =>
             Promise.resolve({ id: 'inv-1', invoiceNo: 'PI-004', status: 'approved' }),
         );
 
@@ -638,7 +648,7 @@ describe('sending a purchase invoice for approval', () => {
 
     it('refuses to send without any posting lines', async () => {
         const { service, prisma } = makeService();
-        prisma.purchaseInvoice.findUnique = jest.fn(() =>
+        prisma.purchaseInvoice.findFirst = jest.fn(() =>
             Promise.resolve({ id: 'inv-1', invoiceNo: 'PI-004', status: 'pending_review' }),
         );
 
@@ -649,7 +659,7 @@ describe('sending a purchase invoice for approval', () => {
 
     it('refuses to send unbalanced posting lines', async () => {
         const { service, prisma } = makeService();
-        prisma.purchaseInvoice.findUnique = jest.fn(() =>
+        prisma.purchaseInvoice.findFirst = jest.fn(() =>
             Promise.resolve({ id: 'inv-1', invoiceNo: 'PI-004', status: 'pending_review' }),
         );
 

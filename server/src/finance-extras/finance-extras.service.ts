@@ -2,6 +2,7 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NumberingService } from '../numbering/numbering.service';
 import { PostingEngineService } from './posting-engine.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 const FINANCE_CONFIG_KEY = 'finance-config';
 const SCHEDULED_POSTINGS_KEY = 'finance-scheduled-postings';
@@ -16,12 +17,18 @@ export class FinanceExtrasService {
         private prisma: PrismaService,
         private numbering: NumberingService,
         private posting: PostingEngineService,
+        private tenancy: TenancyService,
     ) { }
+
+    private companyId() {
+        return this.tenancy.currentCompanyId() || 'company_default';
+    }
 
     // ── Transactions ──
     findAllTransactions(type?: string, status?: string) {
         return this.prisma.transaction.findMany({
             where: {
+                companyId: this.companyId(),
                 ...(type ? { type } : {}),
                 ...(status ? { status } : {}),
             },
@@ -29,29 +36,29 @@ export class FinanceExtrasService {
         });
     }
     findTransaction(id: string) {
-        return this.prisma.transaction.findUniqueOrThrow({ where: { id } });
+        return this.prisma.transaction.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
     createTransaction(data: any) {
-        return this.prisma.transaction.create({ data });
+        return this.prisma.transaction.create({ data: { ...data, companyId: this.companyId() } });
     }
     updateTransaction(id: string, data: any) {
-        return this.prisma.transaction.update({ where: { id }, data });
+        return this.prisma.transaction.updateMany({ where: { id, companyId: this.companyId() }, data });
     }
     deleteTransaction(id: string) {
-        return this.prisma.transaction.delete({ where: { id } });
+        return this.prisma.transaction.deleteMany({ where: { id, companyId: this.companyId() } });
     }
 
     // ── Journal Entries ──
     findAllJournals(status?: string) {
         return this.prisma.journalEntry.findMany({
-            where: status ? { status } : {},
+            where: { companyId: this.companyId(), ...(status ? { status } : {}) },
             include: { lines: true },
             orderBy: { date: 'desc' },
         });
     }
     findJournal(id: string) {
-        return this.prisma.journalEntry.findUniqueOrThrow({
-            where: { id },
+        return this.prisma.journalEntry.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { lines: true },
         });
     }
@@ -72,6 +79,7 @@ export class FinanceExtrasService {
             const journal = await tx.journalEntry.create({
                 data: {
                     ...rest,
+                    companyId: this.companyId(),
                     reference,
                     lines: { create: lines },
                 },
@@ -83,9 +91,12 @@ export class FinanceExtrasService {
             await Promise.all(
 
                 codes.map(async (code) => {
-                    const account = await tx.chartAccount.findUnique({ where: { code }, select: { type: true } });
+                    const account = await tx.chartAccount.findFirstOrThrow({
+                        where: { code, companyId: this.companyId() },
+                        select: { type: true },
+                    });
                     const allJournal = await tx.journalLine.findMany({
-                        where: { accountCode: code },
+                        where: { accountCode: code, journal: { companyId: this.companyId() } },
                     })
 
                     const total = allJournal.reduce(
@@ -105,7 +116,7 @@ export class FinanceExtrasService {
                     console.log('TEST Balance', balance, account.type)
 
                     await tx.chartAccount.update({
-                        where: { code },
+                        where: { companyId_code: { companyId: this.companyId(), code } },
                         data: { balance },
                     });
 
@@ -144,8 +155,8 @@ export class FinanceExtrasService {
      * is what `reverseJournal` is for.
      */
     async updateJournal(id: string, data: any) {
-        const existing = await this.prisma.journalEntry.findUniqueOrThrow({
-            where: { id },
+        const existing = await this.prisma.journalEntry.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             select: { status: true, reference: true },
         });
         if (existing.status !== 'Draft') {
@@ -180,8 +191,8 @@ export class FinanceExtrasService {
 
     /** Only a draft can be deleted, for the same reason it is the only thing that can be edited. */
     async deleteJournal(id: string) {
-        const existing = await this.prisma.journalEntry.findUniqueOrThrow({
-            where: { id },
+        const existing = await this.prisma.journalEntry.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             select: { status: true, reference: true },
         });
         if (existing.status !== 'Draft') {
@@ -210,6 +221,7 @@ export class FinanceExtrasService {
         const range = this.toDateRange(params.from, params.to);
         const entries = await this.prisma.journalEntry.findMany({
             where: {
+                companyId: this.companyId(),
                 // Drafts are excluded: a draft has not been posted, and showing
                 // it here would put money in the ledger nobody has committed.
                 // Reversed entries stay — the reversal is its own entry and the
@@ -276,18 +288,23 @@ export class FinanceExtrasService {
     // ── Chart of Accounts ──
     findAllAccounts(type?: string) {
         return this.prisma.chartAccount.findMany({
-            where: type ? { type } : {},
+            where: { companyId: this.companyId(), ...(type ? { type } : {}) },
             orderBy: { code: 'asc' },
         });
     }
     findAccount(id: string) {
-        return this.prisma.chartAccount.findUniqueOrThrow({ where: { id } });
+        return this.prisma.chartAccount.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
     createAccount(data: any) {
-        return this.prisma.chartAccount.create({ data: this.sanitizeAccount(data, true) });
+        return this.prisma.chartAccount.create({
+            data: { ...this.sanitizeAccount(data, true), companyId: this.companyId() },
+        });
     }
     updateAccount(id: string, data: any) {
-        return this.prisma.chartAccount.update({ where: { id }, data: this.sanitizeAccount(data) });
+        return this.prisma.chartAccount.updateMany({
+            where: { id, companyId: this.companyId() },
+            data: this.sanitizeAccount(data),
+        });
     }
     /** Whitelist ChartAccount columns; clients may send extra UI-only fields. */
     private sanitizeAccount(data: any, isCreate = false) {
@@ -301,32 +318,38 @@ export class FinanceExtrasService {
         return out;
     }
     deleteAccount(id: string) {
-        return this.prisma.chartAccount.delete({ where: { id } });
+        return this.prisma.chartAccount.deleteMany({ where: { id, companyId: this.companyId() } });
     }
 
     // ── Bank Accounts ──
     findAllBankAccounts() {
-        return this.prisma.bankAccount.findMany({ orderBy: { bankName: 'asc' } });
+        return this.prisma.bankAccount.findMany({
+            where: { companyId: this.companyId() },
+            orderBy: { bankName: 'asc' },
+        });
     }
     findBankAccount(id: string) {
-        return this.prisma.bankAccount.findUniqueOrThrow({ where: { id } });
+        return this.prisma.bankAccount.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
     createBankAccount(data: any) {
-        return this.prisma.bankAccount.create({ data });
+        return this.prisma.bankAccount.create({ data: { ...data, companyId: this.companyId() } });
     }
     updateBankAccount(id: string, data: any) {
-        return this.prisma.bankAccount.update({ where: { id }, data });
+        return this.prisma.bankAccount.updateMany({ where: { id, companyId: this.companyId() }, data });
     }
     deleteBankAccount(id: string) {
-        return this.prisma.bankAccount.delete({ where: { id } });
+        return this.prisma.bankAccount.deleteMany({ where: { id, companyId: this.companyId() } });
     }
 
     // ── Tax Configs ──
     findAllTaxConfigs() {
-        return this.prisma.taxConfig.findMany({ orderBy: { name: 'asc' } });
+        return this.prisma.taxConfig.findMany({
+            where: { companyId: this.companyId() },
+            orderBy: { name: 'asc' },
+        });
     }
     findTaxConfig(id: string) {
-        return this.prisma.taxConfig.findUniqueOrThrow({ where: { id } });
+        return this.prisma.taxConfig.findFirstOrThrow({ where: { id, companyId: this.companyId() } });
     }
     /**
      * Only the columns TaxConfig has.
@@ -357,29 +380,32 @@ export class FinanceExtrasService {
                 type: String(clean.type ?? 'Custom'),
                 rate: Number(clean.rate ?? 0),
                 ...clean,
+                companyId: this.companyId(),
             } as any,
         });
     }
     updateTaxConfig(id: string, data: any) {
-        return this.prisma.taxConfig.update({
-            where: { id },
+        return this.prisma.taxConfig.updateMany({
+            where: { id, companyId: this.companyId() },
             data: this.taxConfigData(data) as any,
         });
     }
     deleteTaxConfig(id: string) {
-        return this.prisma.taxConfig.delete({ where: { id } });
+        return this.prisma.taxConfig.deleteMany({ where: { id, companyId: this.companyId() } });
     }
 
     // ── Scheduled Postings ──
     private async readSetting<T>(key: string, fallback: T): Promise<T> {
-        const row = await this.prisma.systemSetting.findUnique({ where: { key } });
+        const row = await this.prisma.systemSetting.findUnique({
+            where: { key: this.tenancy.settingsKey(key) },
+        });
         return (row?.value as T) ?? fallback;
     }
     private async writeSetting(key: string, value: unknown): Promise<void> {
         const clean = JSON.parse(JSON.stringify(value ?? null));
         await this.prisma.systemSetting.upsert({
-            where: { key },
-            create: { key, value: clean },
+            where: { key: this.tenancy.settingsKey(key) },
+            create: { key: this.tenancy.settingsKey(key), value: clean },
             update: { value: clean },
         });
     }
@@ -602,15 +628,15 @@ export class FinanceExtrasService {
         const [expenses, incomes, budgets, payments, payrollRuns] =
             await Promise.all([
                 this.prisma.expense.findMany({
-                    where: { ...dateWhere, status: { not: 'Rejected' } },
+                    where: { companyId: this.companyId(), ...dateWhere, status: { not: 'Rejected' } },
                     select: { category: true, amount: true, status: true },
                 }),
                 this.prisma.income.findMany({
-                    where: dateWhere,
+                    where: { companyId: this.companyId(), ...dateWhere },
                     select: { source: true, amount: true, status: true },
                 }),
                 this.prisma.budget.findMany({
-                    where: { status: { not: 'Closed' } },
+                    where: { companyId: this.companyId(), status: { not: 'Closed' } },
                     select: {
                         name: true,
                         totalBudget: true,
@@ -619,13 +645,14 @@ export class FinanceExtrasService {
                     },
                 }),
                 this.prisma.payment.findMany({
-                    where: { ...dateWhere, status: { not: 'Failed' } },
+                    where: { companyId: this.companyId(), ...dateWhere, status: { not: 'Failed' } },
                     select: { amount: true, status: true },
                 }),
                 this.prisma.payrollRun.findMany({
-                    where: range
-                        ? { createdAt: range }
-                        : undefined,
+                    where: {
+                        companyId: this.companyId(),
+                        ...(range ? { createdAt: range } : {}),
+                    },
                     select: {
                         totalGross: true,
                         totalNet: true,

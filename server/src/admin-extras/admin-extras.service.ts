@@ -18,6 +18,7 @@ import { PermissionsService } from '../permissions/permissions.service';
 import { EmailTemplateService, type ComposedEmail } from '../email/email-template.service';
 import { WebhookService } from '../integrations/webhook.service';
 import { GoodsReceiptsService } from '../goods-receipts/goods-receipts.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 import {
     NOTIFICATION_EVENTS,
     NOTIFICATION_EVENT_KEYS,
@@ -105,6 +106,7 @@ export class AdminExtrasService {
         private emailTemplates: EmailTemplateService,
         private webhooks: WebhookService,
         private goodsReceipts: GoodsReceiptsService,
+        private tenancy: TenancyService,
     ) { }
 
     private settingsFilePath = path.join(process.cwd(), 'data', 'admin-settings.json');
@@ -322,8 +324,9 @@ export class AdminExtrasService {
     }
 
     private async resolveCompanyUserIdPrefix(): Promise<string> {
-        const profile = await this.prisma.companyProfile
-            .findUnique({ where: { id: 'singleton' }, select: { name: true } })
+        const companyId = this.roleCompanyId();
+        const profile = await this.prisma.company
+            .findUnique({ where: { id: companyId }, select: { name: true } })
             .catch(() => null);
 
         const words = String(profile?.name ?? 'BuildOS')
@@ -407,7 +410,12 @@ export class AdminExtrasService {
         };
     }
 
+    private roleCompanyId(): string {
+        return this.tenancy.currentCompanyId?.() || 'company_default';
+    }
+
     private async ensureAdminRole() {
+        const companyId = this.roleCompanyId();
         const settings = await this.readAdminSettings();
         const fullPermissions = this.buildFullAdminPermissions(
             this.mergeProcessCatalog(settings.processCatalog),
@@ -415,8 +423,9 @@ export class AdminExtrasService {
         const encoded = this.encodeRolePermissionState(this.normalizeRolePermissionState(fullPermissions));
 
         await this.prisma.appRole.upsert({
-            where: { name: 'Admin' },
+            where: { companyId_name: { companyId, name: 'Admin' } },
             create: {
+                companyId,
                 name: 'Admin',
                 description: 'System administrator with unrestricted access',
                 isSuper: true,
@@ -444,10 +453,11 @@ export class AdminExtrasService {
      * "Employee" here satisfies @Roles('employee').
      */
     private async ensureBaseRoles() {
+        const companyId = this.roleCompanyId();
         for (const role of AdminExtrasService.BASE_ROLES) {
             await this.prisma.appRole.upsert({
-                where: { name: role.name },
-                create: { name: role.name, description: role.description, appScope: role.appScope },
+                where: { companyId_name: { companyId, name: role.name } },
+                create: { companyId, name: role.name, description: role.description, appScope: role.appScope },
                 // Only backfill the description/scope of a role nobody has customised;
                 // an admin editing permissions in the UI must not be overwritten here.
                 update: {},
@@ -466,7 +476,10 @@ export class AdminExtrasService {
         await this.ensureAdminRole();
         const canonical = (value: string) => value.trim().toLowerCase().replace(/[\s_-]+/g, '');
         const target = canonical(role);
-        const roles = await this.prisma.appRole.findMany({ select: { name: true } });
+        const roles = await this.prisma.appRole.findMany({
+            where: { companyId: this.roleCompanyId() },
+            select: { name: true },
+        });
         const match = roles.find((r) => canonical(r.name) === target);
         if (!match) {
             const available = roles.map((r) => r.name).sort().join(', ');
@@ -478,15 +491,20 @@ export class AdminExtrasService {
     }
 
     private async loadRawAdminSettings(): Promise<Record<string, any>> {
+        const settingsKey = this.tenancy.settingsKey(ADMIN_SETTINGS_KEY);
         // Primary store: database (survives restarts/redeploys, shared across instances).
         try {
-            const row = await this.prisma.systemSetting.findUnique({ where: { key: ADMIN_SETTINGS_KEY } });
+            const row = await this.prisma.systemSetting.findUnique({ where: { key: settingsKey } });
             if (row && row.value && typeof row.value === 'object' && !Array.isArray(row.value)) {
                 return row.value as Record<string, any>;
             }
         } catch (error) {
             this.logger.warn(`Could not read admin settings from database: ${(error as Error).message}`);
         }
+
+        // A tenant without a settings row starts from defaults. It must never
+        // inherit another company's legacy file or global database document.
+        if (settingsKey !== ADMIN_SETTINGS_KEY) return {};
 
         // Legacy fallback: migrate the on-disk JSON file into the database once.
         try {
@@ -570,9 +588,10 @@ export class AdminExtrasService {
         // Persist as a single JSON document in the database. JSON round-trip
         // strips any `undefined` values which Prisma's Json input rejects.
         const value = JSON.parse(JSON.stringify(data));
+        const settingsKey = this.tenancy.settingsKey(ADMIN_SETTINGS_KEY);
         await this.prisma.systemSetting.upsert({
-            where: { key: ADMIN_SETTINGS_KEY },
-            create: { key: ADMIN_SETTINGS_KEY, value },
+            where: { key: settingsKey },
+            create: { key: settingsKey, value },
             update: { value },
         });
     }
@@ -916,7 +935,9 @@ export class AdminExtrasService {
     }
 
     private async sendInviteEmail(email: string, name: string, activationLink: string): Promise<void> {
-        const companyProfile = await this.prisma.companyProfile.findUnique({ where: { id: 'singleton' } }).catch(() => null);
+        const companyProfile = await this.prisma.company
+            .findUnique({ where: { id: this.roleCompanyId() } })
+            .catch(() => null);
         const companyName = String(companyProfile?.name ?? '').trim() || 'BuildOS';
 
         // Admin-configured template ("New User Created") takes
@@ -1411,6 +1432,13 @@ export class AdminExtrasService {
     ) {
         const target = String(module || 'all').toLowerCase();
         const rows: any[] = [];
+        const companyId = forUser?.userId
+            ? await this.prisma.user.findUnique({
+                where: { id: forUser.userId },
+                select: { companyId: true },
+            }).then((user) => user?.companyId)
+            : null;
+        if (!companyId) return [];
 
         // Load admin-configured process workflows once and index by processId so
         // each approval row can advertise the approval flow defined by the admin.
@@ -1428,6 +1456,7 @@ export class AdminExtrasService {
 
         if (target === 'all' || target === 'hr' || target === 'ess') {
             const leaveRequests = await this.prisma.leaveRequest.findMany({
+                where: { employee: { user: { companyId } } },
                 include: { employee: { include: { department: true } }, leaveType: true },
                 orderBy: { submittedAt: 'desc' },
             });
@@ -1448,6 +1477,7 @@ export class AdminExtrasService {
 
         if (target === 'all' || target === 'finance' || target === 'ess') {
             const claims = await this.prisma.claim.findMany({
+                where: { employee: { user: { companyId } } },
                 include: { employee: { include: { department: true } }, claimType: true },
                 orderBy: { createdAt: 'desc' },
             });
@@ -1469,6 +1499,7 @@ export class AdminExtrasService {
 
         if (target === 'all' || target === 'finance') {
             const expenses = await this.prisma.expense.findMany({
+                where: { project: { ownerCompanyId: companyId } },
                 include: { project: true },
                 orderBy: { createdAt: 'desc' },
             });
@@ -1493,7 +1524,7 @@ export class AdminExtrasService {
             // showed up in the approvals queue as "pending" the moment it was
             // created, before Finance ever sent it for approval.
             const purchaseInvoices = (
-                await this.prisma.purchaseInvoice.findMany({ orderBy: { createdAt: 'desc' } })
+                await this.prisma.purchaseInvoice.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' } })
             ).filter((i) => this.normaliseInvoiceStatus(i.status) !== 'pending_review');
             rows.push(...purchaseInvoices.map((i) => ({
                 id: i.id,
@@ -1515,7 +1546,7 @@ export class AdminExtrasService {
         }
 
         if (target === 'all' || target === 'storefront') {
-            const materialRequests = await this.prisma.materialRequest.findMany({ orderBy: { createdAt: 'desc' } });
+            const materialRequests = await this.prisma.materialRequest.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' } });
             rows.push(...materialRequests.filter((r) => r.fulfillmentMethod !== 'procurement').map((r) => ({
                 id: r.id,
                 module: 'storefront',
@@ -1533,7 +1564,7 @@ export class AdminExtrasService {
 
         if (target === 'all' || target === 'procurement') {
             const materialRequests = await this.prisma.materialRequest.findMany({
-                where: { fulfillmentMethod: { in: ['procurement', 'mixed'] } },
+                where: { companyId, fulfillmentMethod: { in: ['procurement', 'mixed'] } },
                 orderBy: { createdAt: 'desc' },
             });
             const materialRequestGroups = new Map<string, typeof materialRequests>();
@@ -1642,7 +1673,7 @@ export class AdminExtrasService {
         return restrictToMine ? stamped.filter((row: any) => mayApprove(row)) : stamped;
     }
 
-    async referenceData() {
+    async referenceData(companyId: string) {
         const [
             projects,
             suppliers,
@@ -1653,14 +1684,14 @@ export class AdminExtrasService {
             leaveTypes,
             chartAccounts,
         ] = await Promise.all([
-            this.prisma.project.findMany({ orderBy: { name: 'asc' } }),
-            this.prisma.supplier.findMany({ orderBy: { name: 'asc' } }),
-            this.prisma.material.findMany({ orderBy: { name: 'asc' } }),
-            this.prisma.store.findMany({ orderBy: { name: 'asc' } }),
-            this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
-            this.prisma.claimType.findMany({ orderBy: { name: 'asc' } }),
-            this.prisma.leaveType.findMany({ orderBy: { name: 'asc' } }),
-            this.prisma.chartAccount.findMany({ orderBy: { code: 'asc' } }),
+            this.prisma.project.findMany({ where: { ownerCompanyId: companyId }, orderBy: { name: 'asc' } }),
+            this.prisma.supplier.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
+            this.prisma.material.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
+            this.prisma.store.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
+            this.prisma.department.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
+            this.prisma.claimType.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
+            this.prisma.leaveType.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
+            this.prisma.chartAccount.findMany({ where: { companyId }, orderBy: { code: 'asc' } }),
         ]);
 
         return {
@@ -1675,7 +1706,7 @@ export class AdminExtrasService {
         };
     }
 
-    async systemSummary() {
+    async systemSummary(companyId: string) {
         const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
         // Presence window. A user is counted as signed in while requests are
         // still arriving from them; closing the tab drops them within this long.
@@ -1683,17 +1714,17 @@ export class AdminExtrasService {
 
         const [users, roles, pendingApprovals, usersThisMonth, pendingInvites, activeSessions] =
             await Promise.all([
-                this.prisma.user.count(),
-                this.prisma.appRole.count(),
-                this.findApprovals('all').then((rows) => rows.filter((r) => r.status === 'pending').length),
-                this.prisma.user.count({ where: { createdAt: { gte: startOfMonth } } }),
-                this.prisma.user.count({ where: { status: { in: ['pending_invite', 'invited', 'PENDING_INVITE'] } } }),
+                this.prisma.user.count({ where: { companyId } }),
+                this.prisma.appRole.count({ where: { companyId } }),
+                this.prisma.approvalRequest.count({ where: { companyId, status: 'pending' } }),
+                this.prisma.user.count({ where: { companyId, createdAt: { gte: startOfMonth } } }),
+                this.prisma.user.count({ where: { companyId, status: { in: ['pending_invite', 'invited', 'PENDING_INVITE'] } } }),
                 // Counted from `lastSeenAt`, refreshed as a user works. This used
                 // to count `lastLogin` within 24 hours — a daily-logins figure
                 // that reported somebody who signed in at 9am and left as an
                 // active session all day — and was floored at 1, so it could
                 // never read zero even with nobody signed in.
-                this.prisma.user.count({ where: { lastSeenAt: { gte: activeSince } } }),
+                this.prisma.user.count({ where: { companyId, lastSeenAt: { gte: activeSince } } }),
             ]);
 
         // Health: verify DB is reachable; returns 100% for a healthy monolith
@@ -1720,8 +1751,9 @@ export class AdminExtrasService {
         };
     }
 
-    async activityLog() {
+    async activityLog(companyId: string) {
         const users = await this.prisma.user.findMany({
+            where: { companyId },
             orderBy: { createdAt: 'desc' },
             take: 8,
             select: { id: true, name: true, email: true, status: true, createdAt: true },
@@ -1736,9 +1768,11 @@ export class AdminExtrasService {
         }));
     }
 
-    async getAuditLogs(limit: number = 100, offset: number = 0) {
+    async getAuditLogs(companyId: string, limit: number = 100, offset: number = 0) {
         try {
+            const companyUsers = await this.prisma.user.findMany({ where: { companyId }, select: { id: true } });
             const logs = await this.prisma.activityRecord.findMany({
+                where: { userId: { in: companyUsers.map((user) => user.id) } },
                 orderBy: { createdAt: 'desc' },
                 take: limit,
                 skip: offset,
@@ -1775,6 +1809,11 @@ export class AdminExtrasService {
     ) {
         const status = String(data?.status ?? '').toLowerCase();
         const decides = status === 'approved' || status === 'rejected';
+        const companyId = forUser?.userId
+            ? await this.prisma.user.findUnique({ where: { id: forUser.userId }, select: { companyId: true } })
+                .then((user) => user?.companyId)
+            : null;
+        if (!companyId) throw new ForbiddenException('Your account is not assigned to a company');
         /**
          * Enforces the configuration for a decision on `processId`: the caller
          * must be a named approver, and — unless they hold a super/admin role —
@@ -1794,7 +1833,7 @@ export class AdminExtrasService {
         };
 
         // Try to find and update in leave-requests
-        const leaveReq = await this.prisma.leaveRequest.findUnique({ where: { id } }).catch(() => null);
+        const leaveReq = await this.prisma.leaveRequest.findFirst({ where: { id, employee: { user: { companyId } } } }).catch(() => null);
         if (leaveReq) {
             await guard('p_leave_requests');
             return this.prisma.leaveRequest.update({
@@ -1808,7 +1847,7 @@ export class AdminExtrasService {
         }
 
         // Try to find and update in claims
-        const claim = await this.prisma.claim.findUnique({ where: { id } }).catch(() => null);
+        const claim = await this.prisma.claim.findFirst({ where: { id, employee: { user: { companyId } } } }).catch(() => null);
         if (claim) {
             await guard('p_claims');
             return this.prisma.claim.update({
@@ -1822,7 +1861,7 @@ export class AdminExtrasService {
         }
 
         // Try to find and update in expenses
-        const expense = await this.prisma.expense.findUnique({ where: { id } }).catch(() => null);
+        const expense = await this.prisma.expense.findFirst({ where: { id, project: { ownerCompanyId: companyId } } }).catch(() => null);
         if (expense) {
             await guard('p_expenses');
             return this.prisma.expense.update({
@@ -1836,7 +1875,7 @@ export class AdminExtrasService {
 
         // Try to find and update in material requests. Status is stored lowercase
         // to match the Material Requests page normaliser.
-        const materialRequest = await this.prisma.materialRequest.findUnique({ where: { id } }).catch(() => null);
+        const materialRequest = await this.prisma.materialRequest.findFirst({ where: { id, companyId } }).catch(() => null);
         if (materialRequest) {
             await guard('p_material_requests', materialRequest.requestedBy);
             return this.prisma.materialRequest.update({
@@ -1851,7 +1890,7 @@ export class AdminExtrasService {
 
         // Try to find and update in purchase requests. Rejection maps to the
         // page's own "cancelled" state (there is no separate rejected status).
-        const purchaseRequest = await this.prisma.purchaseRequest.findUnique({ where: { id } }).catch(() => null);
+        const purchaseRequest = await this.prisma.purchaseRequest.findFirst({ where: { id, companyId } }).catch(() => null);
         if (purchaseRequest) {
             await guard('p_purchase_requests', purchaseRequest.requestedBy);
             return this.prisma.purchaseRequest.update({
@@ -1864,7 +1903,7 @@ export class AdminExtrasService {
 
         // Try to find and update in purchase orders. A PO has no "approved" state;
         // approval confirms it and rejection cancels it (POStatus enum).
-        const purchaseOrder = await this.prisma.purchaseOrder.findUnique({ where: { id } }).catch(() => null);
+        const purchaseOrder = await this.prisma.purchaseOrder.findFirst({ where: { id, companyId } }).catch(() => null);
         if (purchaseOrder) {
             await guard('p_purchase_orders', purchaseOrder.createdBy);
             return this.prisma.purchaseOrder.update({
@@ -1879,7 +1918,7 @@ export class AdminExtrasService {
         // the linked purchase order (see ProcurementRequestsService.updateInvoice)
         // so Procurement and Finance cannot disagree about where the money is.
         // Posting to the ledger only unlocks once this lands on "approved".
-        const purchaseInvoice = await this.prisma.purchaseInvoice.findUnique({ where: { id } }).catch(() => null);
+        const purchaseInvoice = await this.prisma.purchaseInvoice.findFirst({ where: { id, companyId } }).catch(() => null);
         if (purchaseInvoice) {
             await guard('p_purchase_invoices');
             const invoiceStatus =
@@ -1903,7 +1942,7 @@ export class AdminExtrasService {
                 if (poStatus) {
                     await this.prisma.purchaseOrder
                         .updateMany({
-                            where: { OR: [{ poRef: purchaseInvoice.poRef }, { id: purchaseInvoice.poRef }] },
+                            where: { companyId, OR: [{ poRef: purchaseInvoice.poRef }, { id: purchaseInvoice.poRef }] },
                             data: {
                                 status: poStatus as any,
                                 financeDecidedAt: new Date(),
@@ -1921,7 +1960,7 @@ export class AdminExtrasService {
         // Try to find and update in goods receipts. The guard and the stock
         // posting both live in GoodsReceiptsService.accept — called from here
         // or from the page's own Accept button, it is the same gate.
-        const goodsReceipt = await this.prisma.goodsReceipt.findUnique({ where: { id } }).catch(() => null);
+        const goodsReceipt = await this.prisma.goodsReceipt.findFirst({ where: { id, companyId } }).catch(() => null);
         if (goodsReceipt) {
             if (status === 'approved') return this.goodsReceipts.accept(id, forUser);
             if (status === 'rejected') return this.goodsReceipts.raiseRejectionNote(id, data?.reason ?? '', forUser);
@@ -1932,7 +1971,7 @@ export class AdminExtrasService {
     }
 
     // ── Users ──
-    async inviteUser(data: { email: string; name: string; role?: string; assignedApps?: string[]; department?: string }) {
+    async inviteUser(data: { email: string; name: string; role?: string; assignedApps?: string[]; department?: string }, companyId: string) {
         const name = String(data?.name ?? '').trim();
         const role = String(data?.role ?? '').trim();
         const department = String(data?.department ?? '').trim();
@@ -1958,6 +1997,7 @@ export class AdminExtrasService {
         const user = await this.prisma.user.create({
             data: {
                 email: normalizedEmail,
+                companyId,
                 name,
                 role: resolvedRole,
                 department: department || null,
@@ -1995,8 +2035,8 @@ export class AdminExtrasService {
         };
     }
 
-    async resendInvite(userId: string) {
-        const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    async resendInvite(userId: string, companyId: string) {
+        const user = await this.prisma.user.findFirst({ where: { id: userId, companyId } });
         if (!user) throw new BadRequestException('User not found');
 
         const currentStatus = String(user.status || '').toLowerCase();
@@ -2052,9 +2092,10 @@ export class AdminExtrasService {
         return { message: 'Account activated. You can now log in.' };
     }
 
-    async findAllUsers(search?: string, department?: string, role?: string) {
+    async findAllUsers(companyId: string, search?: string, department?: string, role?: string) {
         const users = await this.prisma.user.findMany({
             where: {
+                companyId,
                 ...(search
                     ? {
                         OR: [
@@ -2091,9 +2132,9 @@ export class AdminExtrasService {
         return usersWithIds.map((user) => this.shapeUserResponse(user, userIdPrefix));
     }
 
-    async findUser(id: string) {
-        const user = await this.prisma.user.findUniqueOrThrow({
-            where: { id },
+    async findUser(id: string, companyId: string) {
+        const user = await this.prisma.user.findFirstOrThrow({
+            where: { id, companyId },
             select: {
                 id: true, userId: true, name: true, email: true, role: true,
                 department: true, phone: true, status: true, lastLogin: true,
@@ -2110,7 +2151,7 @@ export class AdminExtrasService {
         return this.shapeUserResponse({ ...user, userId }, userIdPrefix);
     }
 
-    async createUser(data: any) {
+    async createUser(data: any, companyId: string) {
         const normalizedEmail = String(data?.email ?? '').trim().toLowerCase();
         const name = String(data?.name ?? '').trim();
         if (!name) throw new BadRequestException('Name is required');
@@ -2126,7 +2167,7 @@ export class AdminExtrasService {
         const role = String(data?.role ?? '').trim();
         const assignedApps = this.normalizeAssignedApps(data?.assignedApps, role);
         const created = await this.prisma.user.create({
-            data: { ...data, email: normalizedEmail, name, assignedApps, password: hashed },
+            data: { ...data, companyId, email: normalizedEmail, name, assignedApps, password: hashed },
             select: {
                 id: true, userId: true, name: true, email: true, role: true,
                 department: true, phone: true, status: true, assignedApps: true, createdAt: true,
@@ -2142,9 +2183,10 @@ export class AdminExtrasService {
         try {
             const [firstName, ...restName] = name.split(/\s+/);
             await this.prisma.employee.upsert({
-                where: { email: normalizedEmail },
+                where: { companyId_email: { companyId, email: normalizedEmail } },
                 update: {},
                 create: {
+                    companyId,
                     firstName: firstName || name,
                     lastName: restName.join(' ') || '',
                     email: normalizedEmail,
@@ -2162,8 +2204,9 @@ export class AdminExtrasService {
         return this.shapeUserResponse({ ...created, userId }, userIdPrefix);
     }
 
-    async updateUser(id: string, data: any) {
-        const { password, ...rest } = data;
+    async updateUser(id: string, data: any, companyId: string) {
+        await this.prisma.user.findFirstOrThrow({ where: { id, companyId }, select: { id: true } });
+        const { password, companyId: _companyId, companyRole: _companyRole, ...rest } = data;
         const update: any = { ...rest };
         if (typeof data?.email === 'string') {
             const normalizedEmail = data.email.trim().toLowerCase();
@@ -2209,8 +2252,8 @@ export class AdminExtrasService {
         return this.shapeUserResponse({ ...updated, userId }, userIdPrefix);
     }
 
-    async deleteUser(id: string) {
-        const user = await this.prisma.user.findUnique({ where: { id } });
+    async deleteUser(id: string, companyId: string) {
+        const user = await this.prisma.user.findFirst({ where: { id, companyId } });
         if (!user) {
             throw new BadRequestException('User not found');
         }
@@ -2225,12 +2268,17 @@ export class AdminExtrasService {
     // ── App Roles ──
     async findAllRoles() {
         await this.ensureAdminRole();
-        const roles = await this.prisma.appRole.findMany({ orderBy: { name: 'asc' } });
+        const roles = await this.prisma.appRole.findMany({
+            where: { companyId: this.roleCompanyId() },
+            orderBy: { name: 'asc' },
+        });
         return roles.map((role) => this.formatRoleResponse(role));
     }
     async findRole(id: string) {
         await this.ensureAdminRole();
-        const role = await this.prisma.appRole.findUniqueOrThrow({ where: { id } });
+        const role = await this.prisma.appRole.findFirstOrThrow({
+            where: { id, companyId: this.roleCompanyId() },
+        });
         return this.formatRoleResponse(role);
     }
     async createRole(data: any) {
@@ -2242,7 +2290,9 @@ export class AdminExtrasService {
         const isAdminName = requestedName.toLowerCase() === 'admin';
         if (isAdminName || data?.isSuper) {
             await this.ensureAdminRole();
-            const adminRole = await this.prisma.appRole.findUniqueOrThrow({ where: { name: 'Admin' } });
+            const adminRole = await this.prisma.appRole.findUniqueOrThrow({
+                where: { companyId_name: { companyId: this.roleCompanyId(), name: 'Admin' } },
+            });
             return this.formatRoleResponse(adminRole);
         }
 
@@ -2252,6 +2302,7 @@ export class AdminExtrasService {
                     equals: requestedName,
                     mode: 'insensitive',
                 },
+                companyId: this.roleCompanyId(),
             },
         });
         if (existingRole) {
@@ -2262,6 +2313,7 @@ export class AdminExtrasService {
         const encoded = this.encodeRolePermissionState(permissionState);
 
         const payload = {
+            companyId: this.roleCompanyId(),
             name: requestedName,
             description: String(data?.description ?? '').trim() || null,
             isSuper: Boolean(data?.isSuper),
@@ -2280,7 +2332,9 @@ export class AdminExtrasService {
         }
     }
     async updateRole(id: string, data: any) {
-        const current = await this.prisma.appRole.findUnique({ where: { id } });
+        const current = await this.prisma.appRole.findFirst({
+            where: { id, companyId: this.roleCompanyId() },
+        });
         if (!current) throw new BadRequestException('Role not found');
 
         const isCurrentAdminRole = String(current.name ?? '').trim().toLowerCase() === 'admin';
@@ -2296,7 +2350,9 @@ export class AdminExtrasService {
         // Allow updating admin role metadata
         if (isCurrentAdminRole) {
             await this.ensureAdminRole();
-            const adminRole = await this.prisma.appRole.findUniqueOrThrow({ where: { name: 'Admin' } });
+            const adminRole = await this.prisma.appRole.findUniqueOrThrow({
+                where: { companyId_name: { companyId: this.roleCompanyId(), name: 'Admin' } },
+            });
             return this.formatRoleResponse(adminRole);
         }
 
@@ -2307,6 +2363,7 @@ export class AdminExtrasService {
         const duplicate = await this.prisma.appRole.findFirst({
             where: {
                 id: { not: id },
+                companyId: this.roleCompanyId(),
                 name: {
                     equals: requestedName,
                     mode: 'insensitive',
@@ -2335,7 +2392,7 @@ export class AdminExtrasService {
         try {
             const [, updatedRole] = await this.prisma.$transaction([
                 this.prisma.user.updateMany({
-                    where: { role: current.name },
+                    where: { role: current.name, companyId: this.roleCompanyId() },
                     data: { role: requestedName },
                 }),
                 this.prisma.appRole.update({ where: { id }, data: payload }),
@@ -2349,11 +2406,15 @@ export class AdminExtrasService {
         }
     }
     async deleteRole(id: string) {
-        const current = await this.prisma.appRole.findUnique({ where: { id } });
+        const current = await this.prisma.appRole.findFirst({
+            where: { id, companyId: this.roleCompanyId() },
+        });
         if (String(current?.name ?? '').trim().toLowerCase() === 'admin') {
             throw new BadRequestException('Admin role cannot be deleted');
         }
-        return this.prisma.appRole.deleteMany({ where: { id } });
+        return this.prisma.appRole.deleteMany({
+            where: { id, companyId: this.roleCompanyId() },
+        });
     }
 
     // ── Issue Types ──
@@ -2449,15 +2510,20 @@ export class AdminExtrasService {
     }
 
     // ── Company Profile ──
-    async getCompanyProfile() {
-        const profile = await this.prisma.companyProfile.findUnique({ where: { id: 'singleton' } });
-        if (!profile) {
-            return this.prisma.companyProfile.create({ data: { id: 'singleton' } });
+    async getCompanyProfile(userId?: string) {
+        if (userId) {
+            const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { companyId: true } });
+            if (user?.companyId) {
+                const company = await this.prisma.company.findUnique({ where: { id: user.companyId } });
+                if (company) return company;
+            }
         }
-        return profile;
+        return this.prisma.company.findUniqueOrThrow({
+            where: { id: this.roleCompanyId() },
+        });
     }
 
-    updateCompanyProfile(data: any) {
+    async updateCompanyProfile(data: any, userId?: string) {
         const requiredFields = [
             { key: 'name', label: 'Company name' },
             { key: 'email', label: 'Email' },
@@ -2494,16 +2560,41 @@ export class AdminExtrasService {
         };
 
         const { id, updatedAt, ...rest } = sanitized;
-        return this.prisma.companyProfile.upsert({
-            where: { id: 'singleton' },
-            create: { id: 'singleton', ...rest },
-            update: rest,
+        const user = userId
+            ? await this.prisma.user.findUnique({ where: { id: userId }, select: { companyId: true, companyRole: true } })
+            : null;
+        if (user?.companyId) {
+            if (user.companyRole !== 'company_admin') {
+                throw new ForbiddenException('Only the company administrator can update the company profile');
+            }
+            const companyData = {
+                name: rest.name,
+                email: rest.email,
+                phone: rest.phone,
+                address: rest.address,
+                city: rest.city,
+                state: rest.state,
+                zipCode: rest.zipCode,
+                country: rest.country,
+                logoUrl: rest.logoUrl ?? null,
+            };
+            return this.prisma.company.update({
+                where: { id: user.companyId },
+                data: companyData,
+            });
+        }
+        return this.prisma.company.update({
+            where: { id: this.roleCompanyId() },
+            data: rest,
         });
     }
 
     // ── Directors ──
     findAllDirectors() {
-        return this.prisma.director.findMany({ orderBy: { sequence: 'asc' } });
+        return this.prisma.director.findMany({
+            where: { companyId: this.roleCompanyId() },
+            orderBy: { sequence: 'asc' },
+        });
     }
 
     async createDirector(data: any) {
@@ -2517,6 +2608,7 @@ export class AdminExtrasService {
         }
 
         const highestSequence = await this.prisma.director.findFirst({
+            where: { companyId: this.roleCompanyId() },
             orderBy: { sequence: 'desc' },
             select: { sequence: true },
         });
@@ -2524,6 +2616,7 @@ export class AdminExtrasService {
 
         return this.prisma.director.create({
             data: {
+                companyId: this.roleCompanyId(),
                 firstName,
                 middleName,
                 lastName,
@@ -2533,8 +2626,11 @@ export class AdminExtrasService {
         });
     }
 
-    updateDirector(id: string, data: any) {
+    async updateDirector(id: string, data: any) {
         const { id: _id, createdAt, updatedAt, sequence, ...rest } = data;
+        await this.prisma.director.findFirstOrThrow({
+            where: { id, companyId: this.roleCompanyId() },
+        });
         return this.prisma.director.update({ where: { id }, data: rest });
     }
 
@@ -2557,7 +2653,10 @@ export class AdminExtrasService {
             throw new BadRequestException('Duplicate director ids are not allowed in reorder payload');
         }
 
-        const existing = await this.prisma.director.findMany({ select: { id: true } });
+        const existing = await this.prisma.director.findMany({
+            where: { companyId: this.roleCompanyId() },
+            select: { id: true },
+        });
         const existingIds = new Set(existing.map((director) => director.id));
         if (normalized.some((item) => !existingIds.has(item.id))) {
             throw new BadRequestException('Reorder payload contains unknown director id(s)');
@@ -2576,8 +2675,14 @@ export class AdminExtrasService {
     }
 
     async deleteDirector(id: string) {
+        await this.prisma.director.findFirstOrThrow({
+            where: { id, companyId: this.roleCompanyId() },
+        });
         await this.prisma.director.delete({ where: { id } });
-        const directors = await this.prisma.director.findMany({ orderBy: { sequence: 'asc' } });
+        const directors = await this.prisma.director.findMany({
+            where: { companyId: this.roleCompanyId() },
+            orderBy: { sequence: 'asc' },
+        });
 
         await this.prisma.$transaction(
             directors.map((director, index) =>
@@ -2726,8 +2831,8 @@ export class AdminExtrasService {
         const email = String(employee?.email ?? '').trim().toLowerCase();
         if (!email) return;
 
-        const companyProfile = await this.prisma.companyProfile
-            .findUnique({ where: { id: 'singleton' } })
+        const companyProfile = await this.prisma.company
+            .findUnique({ where: { id: this.roleCompanyId() } })
             .catch(() => null);
         const companyName = String(companyProfile?.name ?? '').trim() || 'BuildOS';
         const fullName = `${employee.firstName ?? ''} ${employee.lastName ?? ''}`.trim();
@@ -2781,6 +2886,7 @@ export class AdminExtrasService {
     async syncEmployeeToUser(
         employeeId: string,
         data: { email?: string; role?: string; assignedApps?: string[] },
+        companyId: string,
     ) {
         const employee = await this.prisma.employee.findUniqueOrThrow({
             where: { id: employeeId },
@@ -2797,7 +2903,7 @@ export class AdminExtrasService {
             role: String(data?.role ?? '').trim() || 'Employee',
             assignedApps: data?.assignedApps?.length ? data.assignedApps : ['ess'],
             department: employee.department?.name ?? undefined,
-        });
+        }, companyId);
 
         await this.prisma.employee.update({
             where: { id: employee.id },
@@ -2808,9 +2914,9 @@ export class AdminExtrasService {
     }
 
     /** Employees onboarded in HR that do not yet have a linked login account. */
-    async findPendingSyncEmployees() {
+    async findPendingSyncEmployees(companyId: string) {
         const employees = await this.prisma.employee.findMany({
-            where: { userId: null, status: 'active' },
+            where: { companyId, userId: null, status: 'active' },
             include: { department: true },
             orderBy: { createdAt: 'desc' },
         });

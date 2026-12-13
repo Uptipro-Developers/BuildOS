@@ -10,6 +10,7 @@ import { LeaveBalanceService } from './leave-balance.service';
 import { WorkflowEngineService } from '../workflows/workflow-engine.service';
 import { NotificationDispatchService } from '../notifications/notification-dispatch.service';
 import { MailQueueService } from '../queue/mail-queue.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 const ADMIN_SETTINGS_KEY = 'admin-settings';
 
@@ -63,11 +64,15 @@ export class LeaveRequestsService {
         private workflowEngine: WorkflowEngineService,
         private notifications: NotificationDispatchService,
         private mailQueue: MailQueueService,
+        private tenancy: TenancyService,
     ) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     findAll(status?: string, employeeId?: string) {
         return this.prisma.leaveRequest.findMany({
             where: {
+                companyId: this.companyId(),
                 ...(status ? { status: status as any } : {}),
                 ...(employeeId ? { employeeId } : {}),
             },
@@ -77,8 +82,8 @@ export class LeaveRequestsService {
     }
 
     findOne(id: string) {
-        return this.prisma.leaveRequest.findUniqueOrThrow({
-            where: { id },
+        return this.prisma.leaveRequest.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { employee: true, leaveType: true },
         });
     }
@@ -104,15 +109,20 @@ export class LeaveRequestsService {
             throw new BadRequestException('The start date must be on or before the end date');
         }
 
-        const leaveType = await this.prisma.leaveType.findUnique({
-            where: { id: clean.leaveTypeId },
+        const employee = await this.prisma.employee.findFirst({
+            where: { id: clean.employeeId, companyId: this.companyId() },
+            select: { id: true },
+        });
+        if (!employee) throw new BadRequestException('That employee does not belong to your company');
+        const leaveType = await this.prisma.leaveType.findFirst({
+            where: { id: clean.leaveTypeId, companyId: this.companyId() },
         });
         if (!leaveType) throw new BadRequestException('That leave type no longer exists');
         if (clean.handoverEmployeeId === clean.employeeId) {
             throw new BadRequestException('You cannot hand over leave responsibilities to yourself');
         }
         const handoverEmployee = await this.prisma.employee.findFirst({
-            where: { id: clean.handoverEmployeeId, status: 'active' },
+            where: { id: clean.handoverEmployeeId, companyId: this.companyId(), status: 'active' },
             select: { firstName: true, lastName: true, email: true },
         });
         if (!handoverEmployee) throw new BadRequestException('The selected handover employee is not active');
@@ -156,6 +166,7 @@ export class LeaveRequestsService {
         const balance = await this.leaveBalance.getLeaveBalance(clean.employeeId, clean.leaveTypeId);
         clean.balanceBefore = balance.availableDays;
         clean.status = 'pending';
+        clean.companyId = this.companyId();
         clean.refId = String(clean.refId ?? '').trim() || `LR-${Date.now()}-${randomUUID().slice(0, 6)}`;
 
         let request;
@@ -176,7 +187,11 @@ export class LeaveRequestsService {
         let workflowWarning: string | undefined;
         let workflowInstanceId: string | undefined;
         try {
-            const instance = await this.openApprovalProcess(request.id, request.employeeId, leaveType);
+            const initiatingUserId = request.employee?.userId;
+            if (!initiatingUserId) {
+                throw new BadRequestException('The employee is not linked to a company user account');
+            }
+            const instance = await this.openApprovalProcess(request.id, initiatingUserId, leaveType);
             workflowInstanceId = instance.id;
         } catch (error) {
             workflowWarning = 'Request submitted, but the approval process could not be started: ' +
@@ -230,15 +245,20 @@ export class LeaveRequestsService {
      */
     private async openApprovalProcess(
         requestId: string,
-        employeeId: string,
+        initiatingUserId: string,
         leaveType: { id: string; name: string; approvalsRequired: number },
     ) {
-        const workflow = await this.resolveLeaveWorkflow(leaveType);
+        const companyId = await this.prisma.user.findUnique({
+            where: { id: initiatingUserId },
+            select: { companyId: true },
+        }).then((user) => user?.companyId);
+        if (!companyId) throw new BadRequestException('The requester is not assigned to a company');
+        const workflow = await this.resolveLeaveWorkflow(leaveType, companyId);
         return this.workflowEngine.createWorkflowInstance(
             workflow.id,
             'LeaveRequest',
             requestId,
-            employeeId,
+            initiatingUserId,
             { leaveType: leaveType.name },
         );
     }
@@ -310,7 +330,7 @@ export class LeaveRequestsService {
         workflowInstanceId?: string,
     ): Promise<Array<{ id: string; email: string; name: string }>> {
         const settingsRow = await this.prisma.systemSetting.findUnique({
-            where: { key: ADMIN_SETTINGS_KEY },
+            where: { key: this.tenancy.settingsKey(ADMIN_SETTINGS_KEY) },
         }).catch(() => null);
         const settings = (settingsRow?.value ?? {}) as Record<string, any>;
         const workflow = (Array.isArray(settings.processWorkflows)
@@ -335,7 +355,7 @@ export class LeaveRequestsService {
                 configured.map((value) => value.trim().toLowerCase()).filter(Boolean),
             );
             const users = await this.prisma.user.findMany({
-                where: { status: { notIn: ['Inactive', 'inactive'] } },
+                where: { companyId: this.companyId(), status: { notIn: ['Inactive', 'inactive'] } },
                 select: { id: true, email: true, name: true, role: true },
             });
             const matched = users.filter((user) =>
@@ -367,9 +387,9 @@ export class LeaveRequestsService {
     /** The configured 'leave' workflow, provisioning a default one if absent. */
     private async resolveLeaveWorkflow(leaveType: {
         id: string; name: string; approvalsRequired: number;
-    }) {
+    }, companyId: string) {
         const configured = await this.prisma.approvalWorkflow.findFirst({
-            where: { processType: 'leave', isActive: true },
+            where: { companyId, processType: 'leave', isActive: true },
             include: { nodes: true },
         });
         if (configured && configured.nodes.length > 0) return configured;
@@ -379,7 +399,7 @@ export class LeaveRequestsService {
         // (e.g. Annual needs 1 approval, Maternity needs 2).
         const name = `${leaveType.name} Approval`;
         const existing = await this.prisma.approvalWorkflow.findFirst({
-            where: { name },
+            where: { companyId, name },
             include: { nodes: true },
         });
         if (existing && existing.nodes.length >= steps) return existing;
@@ -395,8 +415,9 @@ export class LeaveRequestsService {
             sequence === 1 ? 'manager' : 'hr-manager';
 
         return this.prisma.approvalWorkflow.upsert({
-            where: { name },
+            where: { companyId_name: { companyId, name } },
             create: {
+                companyId,
                 name,
                 processType: 'leave',
                 description: `Auto-generated from ${leaveType.name}.approvalsRequired`,
@@ -419,8 +440,8 @@ export class LeaveRequestsService {
      * Mirrors openApprovalProcess: configured workflow first, leave type second.
      */
     async getApprovalProgress(id: string) {
-        const request = await this.prisma.leaveRequest.findUniqueOrThrow({
-            where: { id },
+        const request = await this.prisma.leaveRequest.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { leaveType: true },
         });
 
@@ -459,8 +480,8 @@ export class LeaveRequestsService {
      * counted against the employee's balance — once every required step is in.
      */
     async approve(id: string, approverId: string, comments?: string) {
-        const request = await this.prisma.leaveRequest.findUniqueOrThrow({
-            where: { id },
+        const request = await this.prisma.leaveRequest.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
             include: { leaveType: true },
         });
         if (request.status === 'approved') {
@@ -525,7 +546,9 @@ export class LeaveRequestsService {
 
     /** Rejects a request and closes any open workflow instance behind it. */
     async reject(id: string, approverId: string, reason?: string) {
-        const request = await this.prisma.leaveRequest.findUniqueOrThrow({ where: { id } });
+        const request = await this.prisma.leaveRequest.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
+        });
         if (request.status === 'approved') {
             throw new ConflictException('This request has already been approved');
         }
@@ -564,15 +587,33 @@ export class LeaveRequestsService {
         return rejected;
     }
 
-    update(id: string, data: any) {
+    async update(id: string, data: any) {
+        await this.prisma.leaveRequest.findFirstOrThrow({
+            where: { id, companyId: this.companyId() },
+        });
+        const clean = sanitizeLeaveRequestInput(data);
+        if (clean.employeeId) {
+            const employee = await this.prisma.employee.findFirst({
+                where: { id: clean.employeeId, companyId: this.companyId() },
+                select: { id: true },
+            });
+            if (!employee) throw new BadRequestException('That employee does not belong to your company');
+        }
+        if (clean.leaveTypeId) {
+            const leaveType = await this.prisma.leaveType.findFirst({
+                where: { id: clean.leaveTypeId, companyId: this.companyId() },
+                select: { id: true },
+            });
+            if (!leaveType) throw new BadRequestException('That leave type does not belong to your company');
+        }
         return this.prisma.leaveRequest.update({
             where: { id },
-            data: sanitizeLeaveRequestInput(data) as any,
+            data: clean as any,
             include: { employee: true, leaveType: true },
         });
     }
 
     remove(id: string) {
-        return this.prisma.leaveRequest.delete({ where: { id } });
+        return this.prisma.leaveRequest.deleteMany({ where: { id, companyId: this.companyId() } });
     }
 }

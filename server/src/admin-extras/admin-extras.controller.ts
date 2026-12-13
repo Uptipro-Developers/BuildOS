@@ -6,6 +6,7 @@ import { AdminExtrasService } from './admin-extras.service';
 import { UserActivityService } from './user-activity.service';
 import { ReportSchedulerService } from '../reports/report-scheduler.service';
 import { Roles, RequireApp, Public } from '../auth/decorators';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Controller('admin')
 export class AdminExtrasController {
@@ -13,6 +14,7 @@ export class AdminExtrasController {
         private readonly svc: AdminExtrasService,
         private readonly userActivity: UserActivityService,
         private readonly scheduler: ReportSchedulerService,
+        private readonly tenancy: TenancyService,
     ) { }
 
     // ── Per-user activity & requests (Admin → Users sidebar tabs) ──
@@ -98,34 +100,34 @@ export class AdminExtrasController {
     @Get('reference-data')
     @Roles('admin')
     @RequireApp('admin')
-    getReferenceData() { return this.svc.referenceData(); }
+    async getReferenceData(@Req() req: any) { return this.svc.referenceData(await this.tenancy.companyId(req)); }
 
     @Get('system-summary')
     @Roles('admin')
     @RequireApp('admin')
-    getSystemSummary() { return this.svc.systemSummary(); }
+    async getSystemSummary(@Req() req: any) { return this.svc.systemSummary(await this.tenancy.companyId(req)); }
 
     @Get('activity-log')
     @Roles('admin')
     @RequireApp('admin')
-    getActivityLog() { return this.svc.activityLog(); }
+    async getActivityLog(@Req() req: any) { return this.svc.activityLog(await this.tenancy.companyId(req)); }
 
     @Get('audit-logs')
     @Roles('admin', 'compliance-officer')
-    getAuditLogs(@Query('limit') limit?: number, @Query('offset') offset?: number) {
-        return this.svc.getAuditLogs(limit, offset);
+    async getAuditLogs(@Req() req: any, @Query('limit') limit?: number, @Query('offset') offset?: number) {
+        return this.svc.getAuditLogs(await this.tenancy.companyId(req), limit, offset);
     }
 
     // ── Users ──
     @Post('users/invite')
     @Roles('admin')
     @RequireApp('admin')
-    inviteUser(@Body() body: { email: string; name: string; role?: string; assignedApps?: string[]; department?: string }) { return this.svc.inviteUser(body); }
+    async inviteUser(@Body() body: { email: string; name: string; role?: string; assignedApps?: string[]; department?: string }, @Req() req?: any) { return this.svc.inviteUser(body, await this.tenancy.companyId(req)); }
 
     @Post('users/:id/resend-invite')
     @Roles('admin')
     @RequireApp('admin')
-    resendInvite(@Param('id') id: string) { return this.svc.resendInvite(id); }
+    async resendInvite(@Param('id') id: string, @Req() req?: any) { return this.svc.resendInvite(id, await this.tenancy.companyId(req)); }
 
     @Get('users')
     @Roles('admin')
@@ -134,14 +136,15 @@ export class AdminExtrasController {
         @Query('search') search?: string,
         @Query('department') department?: string,
         @Query('role') role?: string,
-    ) { return this.svc.findAllUsers(search, department, role); }
+        @Req() req?: any,
+    ) { return this.tenancy.companyId(req).then((companyId) => this.svc.findAllUsers(companyId, search, department, role)); }
 
     // ── Employee → User sync (Admin › Users › Pending Sync from HR) ──
     // Declared before 'users/:id' so "pending-sync" is not captured as an :id.
     @Get('users/pending-sync')
     @Roles('admin')
     @RequireApp('admin')
-    getPendingSyncEmployees() { return this.svc.findPendingSyncEmployees(); }
+    async getPendingSyncEmployees(@Req() req: any) { return this.svc.findPendingSyncEmployees(await this.tenancy.companyId(req)); }
 
     @Post('employees/:id/sync')
     @Roles('admin')
@@ -149,27 +152,28 @@ export class AdminExtrasController {
     syncEmployeeToUser(
         @Param('id') id: string,
         @Body() body: { email?: string; role?: string; assignedApps?: string[] },
-    ) { return this.svc.syncEmployeeToUser(id, body); }
+        @Req() req?: any,
+    ) { return this.tenancy.companyId(req).then((companyId) => this.svc.syncEmployeeToUser(id, body, companyId)); }
 
     @Get('users/:id')
     @Roles('admin')
     @RequireApp('admin')
-    getUser(@Param('id') id: string) { return this.svc.findUser(id); }
+    async getUser(@Param('id') id: string, @Req() req?: any) { return this.svc.findUser(id, await this.tenancy.companyId(req)); }
 
     @Post('users')
     @Roles('admin')
     @RequireApp('admin')
-    createUser(@Body() body: any) { return this.svc.createUser(body); }
+    async createUser(@Body() body: any, @Req() req?: any) { return this.svc.createUser(body, await this.tenancy.companyId(req)); }
 
     @Put('users/:id')
     @Roles('admin')
     @RequireApp('admin')
-    updateUser(@Param('id') id: string, @Body() body: any) { return this.svc.updateUser(id, body); }
+    async updateUser(@Param('id') id: string, @Body() body: any, @Req() req?: any) { return this.svc.updateUser(id, body, await this.tenancy.companyId(req)); }
 
     @Delete('users/:id')
     @Roles('admin')
     @RequireApp('admin')
-    deleteUser(@Param('id') id: string) { return this.svc.deleteUser(id); }
+    async deleteUser(@Param('id') id: string, @Req() req?: any) { return this.svc.deleteUser(id, await this.tenancy.companyId(req)); }
 
     // ── App Roles ──
     @Get('roles')
@@ -333,12 +337,16 @@ export class AdminExtrasController {
     @Get('company-profile')
     @Roles('admin')
     @RequireApp('admin')
-    getCompanyProfile() { return this.svc.getCompanyProfile(); }
+    getCompanyProfile(@Req() req: any) {
+        return this.svc.getCompanyProfile(String(req?.user?.sub ?? req?.user?.id ?? ''));
+    }
 
     @Put('company-profile')
     @Roles('admin')
     @RequireApp('admin')
-    updateCompanyProfile(@Body() body: any) { return this.svc.updateCompanyProfile(body); }
+    updateCompanyProfile(@Body() body: any, @Req() req: any) {
+        return this.svc.updateCompanyProfile(body, String(req?.user?.sub ?? req?.user?.id ?? ''));
+    }
 
     // ── Directors ──
     @Get('directors')

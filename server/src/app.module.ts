@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import IORedis from 'ioredis';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { RedisModule } from './redis/redis.module';
 import { getRedisConnectionOptions, isRedisEnabled } from './redis/redis.config';
@@ -82,6 +82,10 @@ import { ResponsibilitiesModule } from './responsibilities/responsibilities.modu
 import { ProjectBoqModule } from './project-boq/project-boq.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { ContractorAccessModule } from './contractor-access/contractor-access.module';
+import { CompaniesModule } from './companies/companies.module';
+import { PlatformModule } from './platform/platform.module';
+import { TenancyModule } from './tenancy/tenancy.module';
+import { TenantContextInterceptor } from './tenancy/tenant-context.interceptor';
 
 @Module({
     imports: [
@@ -99,6 +103,9 @@ import { ContractorAccessModule } from './contractor-access/contractor-access.mo
         HrSetupModule,
         NotificationsModule,
         ContractorAccessModule,
+        CompaniesModule,
+        PlatformModule,
+        TenancyModule,
         WorkflowsModule,
         IntegrationsModule,
         ProjectsModule,
@@ -186,6 +193,7 @@ import { ContractorAccessModule } from './contractor-access/contractor-access.mo
     providers: [
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },
     ],
 })
 export class AppModule { }

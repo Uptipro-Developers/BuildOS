@@ -1,39 +1,57 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminExtrasService } from '../admin-extras/admin-extras.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class StakeholdersService {
-    constructor(private prisma: PrismaService, private admin: AdminExtrasService) { }
+    constructor(private prisma: PrismaService, private admin: AdminExtrasService, private tenancy: TenancyService) { }
 
-    findAll(projectId?: string) {
+    async findAll(projectId?: string) {
+        if (projectId) await this.tenancy.assertProjectAccess(projectId, false, false);
+        const projectIds = projectId ? [projectId] : await this.tenancy.accessibleProjectIds(false);
         return this.prisma.stakeholder.findMany({
-            where: projectId ? { projectId } : undefined,
+            where: { projectId: { in: projectIds } },
             orderBy: { name: 'asc' },
         });
     }
 
-    findOne(id: string) {
-        return this.prisma.stakeholder.findUniqueOrThrow({ where: { id } });
+    async findOne(id: string) {
+        const record = await this.prisma.stakeholder.findUniqueOrThrow({ where: { id } });
+        await this.tenancy.assertProjectAccess(record.projectId, false, false);
+        return record;
     }
 
-    create(data: any) {
+    async create(data: any) {
+        await this.tenancy.assertProjectAccess(String(data?.projectId ?? ''), true);
         return this.prisma.stakeholder.create({ data });
     }
 
-    update(id: string, data: any) {
-        return this.prisma.stakeholder.update({ where: { id }, data });
+    async update(id: string, data: any) {
+        const current = await this.findOne(id);
+        await this.tenancy.assertProjectAccess(current.projectId, true);
+        const { projectId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.stakeholder.update({ where: { id }, data: safeData });
     }
 
-    remove(id: string) {
+    async remove(id: string) {
+        const current = await this.findOne(id);
+        await this.tenancy.assertProjectAccess(current.projectId, true);
         return this.prisma.stakeholder.delete({ where: { id } });
     }
 
     async invite(id: string) {
-        const partner = await this.prisma.stakeholder.findUniqueOrThrow({ where: { id } });
+        const partner = await this.findOne(id);
+        await this.tenancy.assertProjectAccess(partner.projectId, true);
         if (!partner.isPartner || !partner.email) throw new BadRequestException('Partner name and email are required before inviting.');
-        await this.prisma.appRole.upsert({ where: { name: 'Project Partner' }, create: { name: 'Project Partner', description: 'External consortium project partner', appScope: ['ess'] }, update: {} });
-        const invited = await this.admin.inviteUser({ email: partner.email, name: partner.name, role: 'Project Partner', assignedApps: ['ess'], department: partner.organization });
+        const project = await this.prisma.project.findUnique({ where: { id: partner.projectId }, select: { ownerCompanyId: true } });
+        if (!project?.ownerCompanyId) throw new BadRequestException('The project is not assigned to a company.');
+        await this.prisma.appRole.upsert({
+            where: { companyId_name: { companyId: project.ownerCompanyId, name: 'Project Partner' } },
+            create: { companyId: project.ownerCompanyId, name: 'Project Partner', description: 'External consortium project partner', appScope: ['ess'] },
+            update: {},
+        });
+        const invited = await this.admin.inviteUser({ email: partner.email, name: partner.name, role: 'Project Partner', assignedApps: ['ess'], department: partner.organization }, project.ownerCompanyId);
         const updated = await this.prisma.stakeholder.update({ where: { id }, data: { inviteStatus: 'invited', invitedAt: new Date(), partnerUserId: invited.id } });
         return { ...updated, activationLink: invited.activationLink };
     }

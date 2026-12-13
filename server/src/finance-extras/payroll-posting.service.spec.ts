@@ -48,7 +48,7 @@ function makeService(
 
     const prisma: any = {
         payrollRun: {
-            findUniqueOrThrow: jest.fn(() => Promise.resolve(stored)),
+            findFirstOrThrow: jest.fn(() => Promise.resolve(stored)),
             findMany: jest.fn(() => Promise.resolve([stored])),
             update: jest.fn(({ data }: any) => {
                 Object.assign(stored, data);
@@ -99,7 +99,12 @@ function makeService(
     };
 
     return {
-        service: new PayrollPostingService(prisma, numbering, posting),
+        service: new PayrollPostingService(
+            prisma,
+            numbering,
+            posting,
+            { currentCompanyId: () => 'company_default' } as any,
+        ),
         stored,
         posting,
         prisma,

@@ -1,37 +1,45 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class BudgetsService {
-    constructor(private prisma: PrismaService) { }
+    constructor(private prisma: PrismaService, private tenancy: TenancyService) { }
+
+    private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
     findAll(status?: string, scope?: string) {
         return this.prisma.budget.findMany({
             where: {
                 ...(status ? { status: status as any } : {}),
                 ...(scope ? { scope: scope as any } : {}),
+                companyId: this.companyId(),
             },
             include: { project: true },
             orderBy: { createdAt: 'desc' },
         });
     }
 
-    findOne(id: string) {
-        return this.prisma.budget.findUniqueOrThrow({
-            where: { id },
+    async findOne(id: string) {
+        const budget = await this.prisma.budget.findFirst({
+            where: { id, companyId: this.companyId() },
             include: { project: true },
         });
+        if (!budget) throw new NotFoundException('Budget not found');
+        return budget;
     }
 
     async breakdown(projectId?: string) {
+        if (projectId) await this.tenancy.assertProjectAccess(projectId, false, false);
+        const projectIds = projectId ? [projectId] : await this.tenancy.accessibleProjectIds(false);
         const [expenses, budgets] = await Promise.all([
             this.prisma.expense.groupBy({
                 by: ['category'],
-                where: projectId ? { projectId } : {},
+                where: { projectId: { in: projectIds } },
                 _sum: { amount: true },
             }),
             this.prisma.budget.findMany({
-                where: projectId ? { projectId } : {},
+                where: { companyId: this.companyId(), ...(projectId ? { projectId } : {}) },
             }),
         ]);
         const totalBudgeted = budgets.reduce((sum, b) => sum + b.totalBudget, 0);
@@ -57,6 +65,7 @@ export class BudgetsService {
 
     /** Creates or refreshes the Finance budget baseline from Projects' live estimate. */
     async fromProjectEstimate(projectId: string, period = `FY${new Date().getFullYear()}`) {
+        await this.tenancy.assertProjectAccess(projectId, true);
         const project = await this.prisma.project.findUniqueOrThrow({ where: { id: projectId } });
         const levels = await this.prisma.projectBoqLevel.findMany({
             where: { projectId },
@@ -69,20 +78,27 @@ export class BudgetsService {
             return sum + item.quantity * unitRate;
         }, 0);
         if (totalBudget <= 0) throw new BadRequestException('Add project estimate items before creating a Finance budget.');
-        const existing = await this.prisma.budget.findFirst({ where: { projectId, scope: 'Project', status: { not: 'Closed' } } });
+        const existing = await this.prisma.budget.findFirst({ where: { companyId: this.companyId(), projectId, scope: 'Project', status: { not: 'Closed' } } });
         if (existing) return this.prisma.budget.update({ where: { id: existing.id }, data: { totalBudget, period }, include: { project: true } });
-        return this.prisma.budget.create({ data: { name: `${project.name} Estimate`, projectId, scope: 'Project', totalBudget, period }, include: { project: true } });
+        return this.prisma.budget.create({ data: { companyId: this.companyId(), name: `${project.name} Estimate`, projectId, scope: 'Project', totalBudget, period }, include: { project: true } });
     }
 
-    create(data: any) {
-        return this.prisma.budget.create({ data, include: { project: true } });
+    async create(data: any) {
+        if (data?.projectId) await this.tenancy.assertProjectAccess(String(data.projectId), true);
+        const { companyId: _ignored, ...safeData } = data ?? {};
+        return this.prisma.budget.create({ data: { ...safeData, companyId: this.companyId() }, include: { project: true } });
     }
 
-    update(id: string, data: any) {
-        return this.prisma.budget.update({ where: { id }, data, include: { project: true } });
+    async update(id: string, data: any) {
+        const current = await this.findOne(id);
+        if (current.projectId) await this.tenancy.assertProjectAccess(current.projectId, true);
+        const { companyId: _ignoredCompany, projectId: _ignoredProject, ...safeData } = data ?? {};
+        return this.prisma.budget.update({ where: { id }, data: safeData, include: { project: true } });
     }
 
-    remove(id: string) {
+    async remove(id: string) {
+        const current = await this.findOne(id);
+        if (current.projectId) await this.tenancy.assertProjectAccess(current.projectId, true);
         return this.prisma.budget.delete({ where: { id } });
     }
 }

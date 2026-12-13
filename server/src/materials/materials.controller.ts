@@ -3,6 +3,7 @@ import { MaterialsService } from './materials.service';
 import { AdminExtrasService } from '../admin-extras/admin-extras.service';
 import { RequiresProcess } from '../permissions/require-permission.decorator';
 import { ResponsibilitiesService } from '../responsibilities/responsibilities.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Controller()
 export class MaterialsController {
@@ -10,12 +11,13 @@ export class MaterialsController {
         private readonly svc: MaterialsService,
         private readonly adminExtras: AdminExtrasService,
         private readonly responsibilities: ResponsibilitiesService,
+        private readonly tenancy: TenancyService,
     ) { }
 
     // ── Materials ──
     @Get('materials')
-    getAllMaterials(@Query('search') search?: string, @Query('category') category?: string) {
-        return this.svc.findAllMaterials(search, category);
+    async getAllMaterials(@Query('search') search?: string, @Query('category') category?: string, @Req() req?: any) {
+        return this.svc.findAllMaterials(await this.tenancy.companyId(req), search, category);
     }
     // Catalogue-aware "Add Material" flow: search existing Material rows by
     // name, then apply real stock quantities onto the ones picked.
@@ -25,92 +27,92 @@ export class MaterialsController {
     @Post('materials/stock')
     applyMaterialStockUpdate(@Body() body: any) { return this.adminExtras.applyMaterialStockUpdate(body); }
     @Post('materials/:id/amendment')
-    submitMaterialAmendment(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
-        return this.svc.submitMaterialAmendment(id, body, this.actor(req));
+    async submitMaterialAmendment(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
+        return this.svc.submitMaterialAmendment(id, body, this.actor(req), await this.tenancy.companyId(req));
     }
     @Get('materials/:id')
-    getMaterial(@Param('id') id: string) { return this.svc.findMaterial(id); }
+    async getMaterial(@Param('id') id: string, @Req() req?: any) { return this.svc.findMaterial(id, await this.tenancy.companyId(req)); }
     @Post('materials')
-    createMaterial(@Body() body: any) { return this.svc.createMaterial(body); }
+    async createMaterial(@Body() body: any, @Req() req?: any) { return this.svc.createMaterial(body, await this.tenancy.companyId(req)); }
     @Put('materials/:id')
-    updateMaterial(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
-        return this.svc.updateMaterial(id, body, this.actor(req));
+    async updateMaterial(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
+        return this.svc.updateMaterial(id, body, this.actor(req), await this.tenancy.companyId(req));
     }
     @Delete('materials/:id')
     @RequiresProcess('p_materials', 'delete')
-    deleteMaterial(@Param('id') id: string) { return this.svc.deleteMaterial(id); }
+    async deleteMaterial(@Param('id') id: string, @Req() req?: any) { return this.svc.deleteMaterial(id, await this.tenancy.companyId(req)); }
 
     // ── Stores ──
     @Get('stores')
     async getAllStores(@Query('type') type?: string, @Req() req?: any) {
-        return this.svc.findAllStores(type, await this.storeScope(req, 'p_materials'));
+        return this.svc.findAllStores(type, await this.storeScope(req, 'p_materials'), await this.tenancy.companyId(req));
     }
     @Get('stores/:id')
     async getStore(@Param('id') id: string, @Req() req?: any) {
-        await this.assertStoreScope(req, id, 'p_materials'); return this.svc.findStore(id);
+        await this.assertStoreScope(req, id, 'p_materials'); return this.svc.findStore(id, await this.tenancy.companyId(req));
     }
     @Post('stores')
     async createStore(@Body() body: any, @Req() req?: any) {
-        await this.assertStorefrontConfiguration(req); return this.svc.createStore(body);
+        await this.assertStorefrontConfiguration(req); return this.svc.createStore(body, await this.tenancy.companyId(req));
     }
     @Put('stores/:id')
     async updateStore(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
-        await this.assertStorefrontConfiguration(req); return this.svc.updateStore(id, body);
+        await this.assertStorefrontConfiguration(req); return this.svc.updateStore(id, body, await this.tenancy.companyId(req));
     }
     @Delete('stores/:id')
     async deleteStore(@Param('id') id: string, @Req() req?: any) {
-        await this.assertStorefrontConfiguration(req); return this.svc.deleteStore(id);
+        await this.assertStorefrontConfiguration(req); return this.svc.deleteStore(id, await this.tenancy.companyId(req));
     }
 
     // ── Store Items ──
     @Get('store-items')
-    async getAllStoreItems(@Req() req?: any) { return this.svc.findAllStoreItems(await this.storeScope(req, 'p_materials')); }
+    async getAllStoreItems(@Req() req?: any) { return this.svc.findAllStoreItems(await this.storeScope(req, 'p_materials'), await this.tenancy.companyId(req)); }
     @Get('stores/:storeId/items')
     async getStoreItems(@Param('storeId') storeId: string, @Req() req?: any) {
-        await this.assertStoreScope(req, storeId, 'p_materials'); return this.svc.findStoreItems(storeId);
+        await this.assertStoreScope(req, storeId, 'p_materials'); return this.svc.findStoreItems(storeId, await this.tenancy.companyId(req));
     }
     @Post('store-items')
     async createStoreItem(@Body() body: any, @Req() req?: any) {
         await this.assertStoreScope(req, String(body?.storeId ?? ''), 'p_materials'); return this.svc.createStoreItem(body);
     }
     @Put('store-items/:id')
-    updateStoreItem(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
-        return this.svc.updateStoreItem(id, body, this.actor(req));
+    async updateStoreItem(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
+        return this.svc.updateStoreItem(id, body, this.actor(req), await this.tenancy.companyId(req));
     }
     @Delete('store-items/:id')
-    deleteStoreItem(@Param('id') id: string) { return this.svc.deleteStoreItem(id); }
+    async deleteStoreItem(@Param('id') id: string, @Req() req?: any) { return this.svc.deleteStoreItem(id, await this.tenancy.companyId(req)); }
 
     // ── Stock Movements ──
     @Get('stock-movements')
     async getAllMovements(@Query('storeId') storeId?: string, @Req() req?: any) {
         if (storeId) await this.assertStoreScope(req, storeId, 'p_stock_movements');
-        return this.svc.findAllMovements(storeId, await this.storeScope(req, 'p_stock_movements'));
+        return this.svc.findAllMovements(storeId, await this.storeScope(req, 'p_stock_movements'), await this.tenancy.companyId(req));
     }
     @Post('stock-movements')
     async createMovement(@Body() body: any, @Req() req?: any) {
-        await this.assertStoreScope(req, String(body?.storeId ?? ''), 'p_stock_movements'); return this.svc.createMovement(body, this.actor(req));
+        await this.assertStoreScope(req, String(body?.storeId ?? ''), 'p_stock_movements'); return this.svc.createMovement(body, this.actor(req), await this.tenancy.companyId(req));
     }
 
     // ── Approval-controlled amendments ──
     @Get('material-amendments')
-    getAmendments(@Query('status') status?: string) { return this.svc.findAmendments(status); }
+    async getAmendments(@Query('status') status: string | undefined, @Req() req?: any) { return this.svc.findAmendments(status, await this.tenancy.companyId(req)); }
     @Patch('material-amendments/:id/decision')
     @RequiresProcess('p_materials', 'approve')
-    decideAmendment(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
+    async decideAmendment(@Param('id') id: string, @Body() body: any, @Req() req?: any) {
         const decision = String(body?.decision ?? '').toLowerCase();
         if (decision !== 'approved' && decision !== 'rejected') throw new ForbiddenException('Decision must be approved or rejected');
-        return this.svc.decideAmendment(id, decision, this.actor(req));
+        return this.svc.decideAmendment(id, decision, this.actor(req), await this.tenancy.companyId(req));
     }
 
     // ── Stock Transfers ──
     @Get('stock-transfers')
-    getAllTransfers() { return this.svc.findAllTransfers(); }
+    async getAllTransfers(@Req() req?: any) { return this.svc.findAllTransfers(await this.tenancy.companyId(req)); }
     @Get('stock-transfers/:id')
-    getTransfer(@Param('id') id: string) { return this.svc.findTransfer(id); }
+    async getTransfer(@Param('id') id: string, @Req() req?: any) { return this.svc.findTransfer(id, await this.tenancy.companyId(req)); }
     @Post('stock-transfers')
-    createTransfer(@Body() body: any) { return this.svc.createTransfer(body); }
+    async createTransfer(@Body() body: any, @Req() req?: any) { return this.svc.createTransfer(body, await this.tenancy.companyId(req)); }
     @Patch('stock-transfers/:id')
-    updateTransfer(@Param('id') id: string, @Body() body: any) { return this.svc.updateTransfer(id, body); }
+    async updateTransfer(@Param('id') id: string, @Body() body: any, @Req() req?: any) { return this.svc.updateTransfer(id, body, await this.tenancy.companyId(req)); }
     @Get('store-grns')
     getStoreGrns(@Query('storeId') storeId?: string, @Req() req?: any) { return this.svc.findStoreGrns(this.userId(req), storeId); }
     @Post('store-grns/:id/acknowledge')
@@ -120,17 +122,17 @@ export class MaterialsController {
     @Get('material-requests')
     async getAllRequests(@Query('status') status?: string, @Query('consumer') consumer?: string, @Req() req?: any) {
         const scopes = await this.materialRequestScopes(req, consumer);
-        return this.svc.findAllRequests(status, scopes.storeIds, scopes.projectIds);
+        return this.svc.findAllRequests(status, scopes.storeIds, scopes.projectIds, await this.tenancy.companyId(req));
     }
     @Get('material-requests/:id')
-    getRequest(@Param('id') id: string) { return this.svc.findRequest(id); }
+    async getRequest(@Param('id') id: string, @Req() req?: any) { return this.svc.findRequest(id, await this.tenancy.companyId(req)); }
     @Post('material-requests/batch')
     async createRequestBatch(@Body() body: any, @Req() req?: any) {
-        await this.assertStoreScope(req, String(body?.storeId ?? ''), 'p_storefront_material_requests'); return this.svc.createRequestBatch(body);
+        await this.assertStoreScope(req, String(body?.storeId ?? ''), 'p_storefront_material_requests'); return this.svc.createRequestBatch(body, await this.tenancy.companyId(req));
     }
     @Post('material-requests')
     async createRequest(@Body() body: any, @Req() req?: any) {
-        await this.assertStoreScope(req, String(body?.storeId ?? ''), 'p_storefront_material_requests'); return this.svc.createRequest(body);
+        await this.assertStoreScope(req, String(body?.storeId ?? ''), 'p_storefront_material_requests'); return this.svc.createRequest(body, await this.tenancy.companyId(req));
     }
     @Patch('material-requests/:id/requester-edit')
     editPendingRequest(@Param('id') id: string, @Body() body: any, @Req() req?: any) {

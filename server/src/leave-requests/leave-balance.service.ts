@@ -1,23 +1,25 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class LeaveBalanceService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
+  private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
   /**
    * Calculate current leave balance for an employee
    */
   async getLeaveBalance(employeeId: string, leaveTypeId: string) {
-    const leaveType = await this.prisma.leaveType.findUnique({
-      where: { id: leaveTypeId },
+    const leaveType = await this.prisma.leaveType.findFirst({
+      where: { id: leaveTypeId, companyId: this.companyId() },
     });
 
     if (!leaveType) {
       throw new BadRequestException(`Leave type ${leaveTypeId} not found`);
     }
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: employeeId },
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, companyId: this.companyId() },
       select: { gradeLevel: true },
     });
     if (!employee) throw new BadRequestException(`Employee ${employeeId} not found`);
@@ -33,6 +35,7 @@ export class LeaveBalanceService {
 
     const approvedDays = await this.prisma.leaveRequest.aggregate({
       where: {
+        companyId: this.companyId(),
         employeeId,
         leaveTypeId,
         status: 'approved',
@@ -59,7 +62,12 @@ export class LeaveBalanceService {
    * Get all leave balances for an employee
    */
   async getAllLeaveBalances(employeeId: string) {
-    const leaveTypes = await this.prisma.leaveType.findMany();
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, companyId: this.companyId() },
+      select: { id: true },
+    });
+    if (!employee) throw new BadRequestException(`Employee ${employeeId} not found`);
+    const leaveTypes = await this.prisma.leaveType.findMany({ where: { companyId: this.companyId() } });
 
     const balances = await Promise.all(
       leaveTypes.map((lt) => this.getLeaveBalance(employeeId, lt.id)),
@@ -99,6 +107,7 @@ export class LeaveBalanceService {
   ) {
     const conflictingRequests = await this.prisma.leaveRequest.findMany({
       where: {
+        companyId: this.companyId(),
         employeeId,
         id: excludeRequestId ? { not: excludeRequestId } : undefined,
         status: { in: ['pending', 'approved'] },
@@ -138,13 +147,13 @@ export class LeaveBalanceService {
   async getLeaveHistory(employeeId: string, limit = 50, skip = 0) {
     const [requests, total] = await Promise.all([
       this.prisma.leaveRequest.findMany({
-        where: { employeeId },
+        where: { employeeId, companyId: this.companyId() },
         include: { leaveType: true },
         orderBy: { createdAt: 'desc' },
         take: limit,
         skip,
       }),
-      this.prisma.leaveRequest.count({ where: { employeeId } }),
+      this.prisma.leaveRequest.count({ where: { employeeId, companyId: this.companyId() } }),
     ]);
 
     return { requests, total, limit, skip };
@@ -156,7 +165,7 @@ export class LeaveBalanceService {
   async getPendingApprovals(managerId: string) {
     // Get employees under this manager
     const employees = await this.prisma.employee.findMany({
-      where: { supervisorId: managerId },
+      where: { supervisorId: managerId, companyId: this.companyId() },
       select: { id: true },
     });
 
@@ -169,6 +178,7 @@ export class LeaveBalanceService {
     const [pendingRequests, total] = await Promise.all([
       this.prisma.leaveRequest.findMany({
         where: {
+          companyId: this.companyId(),
           employeeId: { in: employeeIds },
           status: 'pending',
         },
@@ -177,6 +187,7 @@ export class LeaveBalanceService {
       }),
       this.prisma.leaveRequest.count({
         where: {
+          companyId: this.companyId(),
           employeeId: { in: employeeIds },
           status: 'pending',
         },

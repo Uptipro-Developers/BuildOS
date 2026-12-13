@@ -8,7 +8,7 @@ import { EmailTemplateService } from './email-template.service';
  * Constructed with a null Prisma client: this method touches none of it.
  */
 function render(escaped: string): string {
-    return new EmailTemplateService(null as any).renderLinks(escaped);
+    return new EmailTemplateService(null as any, {} as any).renderLinks(escaped);
 }
 
 /** Mirrors the escaping the caller applies before this method runs. */
@@ -82,7 +82,7 @@ describe('renderLinks', () => {
  */
 describe('renderButton', () => {
     const render = (label: string, url: string) =>
-        (new EmailTemplateService(null as any) as any).renderButton(label, url);
+        (new EmailTemplateService(null as any, {} as any) as any).renderButton(label, url);
 
     it('renders a button when both label and url are given', () => {
         const out = render('Reset Password', 'https://app.test/reset?token=abc');
@@ -135,7 +135,10 @@ describe('compose', () => {
                 }),
             },
         };
-        const service = new EmailTemplateService(prisma as any);
+        const service = new EmailTemplateService(
+            prisma as any,
+            { settingsKey: (key: string) => key } as any,
+        );
 
         const result = await service.compose('purchase request submitted', {
             reference: 'PR-100',

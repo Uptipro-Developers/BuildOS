@@ -10,7 +10,11 @@ describe('MaterialsService store-item thresholds and ledger controls', () => {
                 create: jest.fn(),
                 update: jest.fn(({ data }: any) => Promise.resolve({ id: 'store-item-1', ...data })),
             },
-            store: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue({ name: 'Main Store' }) },
+            store: {
+                findMany: jest.fn().mockResolvedValue([]),
+                findUnique: jest.fn().mockResolvedValue({ name: 'Main Store', companyId: 'company_default' }),
+                findFirst: jest.fn().mockResolvedValue({ id: 'store-1', companyId: 'company_default' }),
+            },
             stockMovement: { create: jest.fn(({ data }: any) => Promise.resolve({ id: 'movement-1', ...data })) },
             stockTransfer: {
                 findFirst: jest.fn(),
@@ -27,13 +31,18 @@ describe('MaterialsService store-item thresholds and ledger controls', () => {
             },
             material: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
             systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
-            materialAmendment: { create: jest.fn(), findUniqueOrThrow: jest.fn(), update: jest.fn(({ data }: any) => Promise.resolve({ id: 'amendment-1', ...data })) },
+            materialAmendment: { create: jest.fn(), findFirst: jest.fn(), findUniqueOrThrow: jest.fn(), update: jest.fn(({ data }: any) => Promise.resolve({ id: 'amendment-1', ...data })) },
             auditLog: { create: jest.fn() },
         };
         prisma.$transaction = jest.fn((value) => Array.isArray(value) ? Promise.all(value) : value(prisma));
         return {
             prisma,
-            service: new MaterialsService(prisma as any, {} as any, { dispatch: jest.fn() } as any),
+            service: new MaterialsService(
+                prisma as any,
+                {} as any,
+                { dispatch: jest.fn() } as any,
+                { settingsKey: (key: string) => key } as any,
+            ) as any,
         };
     }
 
@@ -51,6 +60,18 @@ describe('MaterialsService store-item thresholds and ledger controls', () => {
                 thresholdSource: 'item',
             }),
         ]);
+    });
+
+    it('isolates the Procurement stock-movement log by company', async () => {
+        const { prisma, service } = makeService();
+        prisma.stockMovement.findMany = jest.fn().mockResolvedValue([]);
+
+        await service.findAllMovements(undefined, null, 'company_discrete');
+
+        expect(prisma.stockMovement.findMany).toHaveBeenCalledWith({
+            where: { companyId: 'company_discrete' },
+            orderBy: { date: 'desc' },
+        });
     });
 
     it('persists low and out-of-stock overrides when stocking a store', async () => {
@@ -82,7 +103,7 @@ describe('MaterialsService store-item thresholds and ledger controls', () => {
 
     it('routes store quantity edits through amendment approval', async () => {
         const { prisma, service } = makeService();
-        prisma.storeItem.findUniqueOrThrow.mockResolvedValue({
+        prisma.storeItem.findFirst.mockResolvedValue({
             id: 'store-item-1', materialName: 'Cement', unit: 'bag', qty: 10, reservedQty: 0, storeId: 'store-1',
         });
         prisma.materialAmendment.create.mockResolvedValue({ id: 'amendment-1' });
@@ -97,7 +118,7 @@ describe('MaterialsService store-item thresholds and ledger controls', () => {
 
     it('applies an approved store quantity amendment to stock, totals, and the ledger', async () => {
         const { prisma, service } = makeService();
-        prisma.materialAmendment.findUniqueOrThrow.mockResolvedValue({
+        prisma.materialAmendment.findFirst.mockResolvedValue({
             id: 'amendment-1', status: 'pending', entityType: 'StoreItem', entityId: 'store-item-1',
             materialName: 'Cement', storeName: 'Main Store', oldValue: { qty: 10 },
             proposedValue: { qty: 14 }, reason: 'Verified stock count',
@@ -108,7 +129,7 @@ describe('MaterialsService store-item thresholds and ledger controls', () => {
         });
         prisma.material.findFirst.mockResolvedValue({ id: 'material-1', name: 'Cement', totalQty: 20, availableQty: 18 });
 
-        await service.decideAmendment('amendment-1', 'approved', { userId: 'approver-1', name: 'Store Approver' });
+        await service.decideAmendment('amendment-1', 'approved', { userId: 'approver-1', name: 'Store Approver' }, 'company_default');
 
         expect(prisma.storeItem.update).toHaveBeenCalledWith({ where: { id: 'store-item-1' }, data: { qty: 14 } });
         expect(prisma.material.update).toHaveBeenCalledWith({ where: { id: 'material-1' }, data: { totalQty: 24, availableQty: 22 } });

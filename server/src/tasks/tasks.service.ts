@@ -4,10 +4,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class TasksService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private tenancy: TenancyService) {}
+
+  private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
   /**
    * The UI sends DateTime fields as date-only strings (e.g. "2026-07-10")
@@ -29,11 +32,12 @@ export class TasksService {
   }
 
   async create(createTaskDto: any) {
+    if (createTaskDto?.projectId) await this.tenancy.assertProjectAccess(String(createTaskDto.projectId), true);
     // Validate dependencies exist
     if (createTaskDto.dependencies && createTaskDto.dependencies.length > 0) {
       for (const depId of createTaskDto.dependencies) {
         const depTask = await this.prisma.task.findUnique({
-          where: { id: depId },
+          where: { id: depId, companyId: this.companyId() },
         });
         if (!depTask) {
           throw new BadRequestException(
@@ -44,7 +48,7 @@ export class TasksService {
     }
 
     return this.prisma.task.create({
-      data: this.normalizeDates(createTaskDto),
+      data: { ...this.normalizeDates(createTaskDto), companyId: this.companyId() },
     });
   }
 
@@ -55,7 +59,8 @@ export class TasksService {
     limit = 50,
     skip = 0,
   ) {
-    const where: any = {};
+    if (projectId) await this.tenancy.assertProjectAccess(projectId, false, false);
+    const where: any = { companyId: this.companyId() };
     if (status) where.status = status;
     if (projectId) where.projectId = projectId;
     if (assignedTo) where.assignedTo = assignedTo;
@@ -74,7 +79,7 @@ export class TasksService {
   }
 
   async findOne(id: string) {
-    const task = await this.prisma.task.findUnique({ where: { id } });
+    const task = await this.prisma.task.findFirst({ where: { id, companyId: this.companyId() } });
     if (!task) {
       throw new NotFoundException(`Task ${id} not found`);
     }
@@ -95,7 +100,7 @@ export class TasksService {
 
       for (const depId of updateTaskDto.dependencies) {
         const depTask = await this.prisma.task.findUnique({
-          where: { id: depId },
+          where: { id: depId, companyId: this.companyId() },
         });
         if (!depTask) {
           throw new BadRequestException(
@@ -105,9 +110,10 @@ export class TasksService {
       }
     }
 
+    const { companyId: _ignoredCompany, projectId: _ignoredProject, ...safeData } = this.normalizeDates(updateTaskDto);
     return this.prisma.task.update({
       where: { id },
-      data: this.normalizeDates(updateTaskDto),
+      data: safeData,
     });
   }
 
@@ -117,15 +123,16 @@ export class TasksService {
   }
 
   async getTasksByProject(projectId: string) {
+    await this.tenancy.assertProjectAccess(projectId, false, false);
     return this.prisma.task.findMany({
-      where: { projectId },
+      where: { companyId: this.companyId(), projectId },
       orderBy: [{ priority: 'asc' }, { dueDate: 'asc' }],
     });
   }
 
   async getTasksByAssignee(assigneeId: string) {
     return this.prisma.task.findMany({
-      where: { assignedTo: assigneeId },
+      where: { companyId: this.companyId(), assignedTo: assigneeId },
       orderBy: [{ priority: 'asc' }, { dueDate: 'asc' }],
     });
   }
@@ -153,6 +160,7 @@ export class TasksService {
   async getOverdueTasks() {
     return this.prisma.task.findMany({
       where: {
+        companyId: this.companyId(),
         status: { not: 'done' },
         dueDate: {
           lt: new Date(),

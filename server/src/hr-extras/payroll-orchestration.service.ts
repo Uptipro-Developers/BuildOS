@@ -5,6 +5,7 @@ import { PayrollTaxService } from './payroll-tax.service';
 import { PayrollDeductionsService } from './payroll-deductions.service';
 import { PayslipGenerationService } from './payslip-generation.service';
 import { LeaveBalanceService } from '../leave-requests/leave-balance.service';
+import { TenancyService } from '../tenancy/tenancy.service';
 
 @Injectable()
 export class PayrollOrchestrationService {
@@ -15,7 +16,9 @@ export class PayrollOrchestrationService {
     private deductionsService: PayrollDeductionsService,
     private payslipService: PayslipGenerationService,
     private leaveBalanceService: LeaveBalanceService,
+    private tenancy: TenancyService,
   ) {}
+  private companyId() { return this.tenancy.currentCompanyId() || 'company_default'; }
 
   /**
    * Complete payroll processing workflow
@@ -36,8 +39,8 @@ export class PayrollOrchestrationService {
     }
 
     // Step 2: Create payroll run
-    const period = await this.prisma.payrollPeriod.findUnique({
-      where: { id: periodId },
+    const period = await this.prisma.payrollPeriod.findFirst({
+      where: { id: periodId, companyId: this.companyId() },
     });
 
     if (!period) {
@@ -46,6 +49,7 @@ export class PayrollOrchestrationService {
 
     const payrollRun = await this.prisma.payrollRun.create({
       data: {
+        companyId: this.companyId(),
         periodId,
         periodName: period.name,
         month: new Date(period.startDate).getMonth() + 1,
@@ -116,7 +120,7 @@ export class PayrollOrchestrationService {
    */
   async getPayrollSummary(periodId: string) {
     const runs = await this.prisma.payrollRun.findMany({
-      where: { periodId },
+      where: { periodId, companyId: this.companyId() },
     });
 
     const entries = await this.prisma.payrollEntry.findMany({
@@ -124,7 +128,7 @@ export class PayrollOrchestrationService {
     });
 
     return {
-      period: (await this.prisma.payrollPeriod.findUnique({ where: { id: periodId } }))?.name,
+      period: (await this.prisma.payrollPeriod.findFirst({ where: { id: periodId, companyId: this.companyId() } }))?.name,
       runs: runs.length,
       employeesProcessed: entries.length,
       totalGross: entries.reduce((sum, e) => sum + e.grossPay, 0),
@@ -139,7 +143,7 @@ export class PayrollOrchestrationService {
    */
   async getEmployeePayrollHistory(employeeId: string, limit = 12) {
     return this.prisma.payrollEntry.findMany({
-      where: { employeeId },
+      where: { employeeId, run: { companyId: this.companyId() } },
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
@@ -159,8 +163,8 @@ export class PayrollOrchestrationService {
       let monthlyDeductions = 0;
 
       for (const empId of employeeIds) {
-        const employee = await this.prisma.employee.findUnique({
-          where: { id: empId },
+        const employee = await this.prisma.employee.findFirst({
+          where: { id: empId, companyId: this.companyId() },
         });
 
         if (!employee?.baseSalary) continue;
