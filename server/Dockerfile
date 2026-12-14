@@ -29,6 +29,9 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/prisma ./prisma/
+# Operational one-off commands (platform-admin bootstrap, maintenance scripts)
+# must exist in the runtime image as well as in the source/build context.
+COPY scripts ./scripts/
 
 ENV NODE_ENV=production
 
